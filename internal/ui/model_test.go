@@ -264,3 +264,51 @@ func TestTerminalKeepsTheWindowNameWhenItIsNotADefault(t *testing.T) {
 		t.Errorf("label = %q, want the window name the user chose", got[0].Label)
 	}
 }
+
+func TestBrowsingZoomsOnlyWhenThereIsNoRoomToPreview(t *testing.T) {
+	narrow := New()
+	narrow.hasTmux, narrow.selfPane, narrow.width = true, "%1", 30
+	if !narrow.shouldZoom() {
+		t.Error("a 30 column sidebar has to take the window over to preview")
+	}
+
+	wide := narrow
+	wide.width = 120
+	if wide.shouldZoom() {
+		t.Error("a pane that already fits a preview must not zoom")
+	}
+
+	popup := narrow
+	popup.popup = true
+	if popup.shouldZoom() {
+		t.Error("a popup is already floating over the window")
+	}
+
+	loose := narrow
+	loose.hasTmux, loose.selfPane = false, ""
+	if loose.shouldZoom() {
+		t.Error("without a tmux pane there is nothing to zoom")
+	}
+}
+
+func TestZoomIsDroppedOnTheWayOut(t *testing.T) {
+	m := modelWithAgents(2)
+	m.hasTmux, m.selfPane, m.width, m.zoomed = true, "%1", 30, true
+
+	if got := press(m, "q"); got.zoomed {
+		t.Error("quitting must hand the window back")
+	}
+	if got := press(m, "enter"); got.zoomed {
+		t.Error("entering an agent must hand the window back")
+	}
+}
+
+func TestDisablingZoomKeepsTheSidebarPut(t *testing.T) {
+	t.Setenv("AGENTDECK_ZOOM", "0")
+	m := New()
+	m.hasTmux, m.selfPane, m.width = true, "%1", 30
+
+	if m.shouldZoom() {
+		t.Error("AGENTDECK_ZOOM=0 must keep the deck in its lane")
+	}
+}

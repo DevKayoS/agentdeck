@@ -30,10 +30,14 @@ window with `torre` in it says `torre`. Set `AGENTDECK_TERMINALS=0` to list
 agents alone.
 
 `▌` is where you are and `›` is what the keys will act on: scrolling the cursor
-never claims you moved. Given room — the `Alt+a` popup, or a wide pane — the
-deck previews the pane under the cursor beside the list, so you can look
-through your windows without leaving the one you are in. `Enter` is what
-actually takes you there.
+never claims you moved.
+
+Moving the cursor previews whatever it lands on, beside the list — the pane's
+real screen, captured from tmux, so you read a window without leaving the one
+you are in. A 30 column sidebar has no room for that, so it zooms over the
+window while you look around and hands it straight back on `Enter`, which is
+what actually takes you there, or on `q`. `AGENTDECK_ZOOM=0` keeps the sidebar
+in its lane, preview and all.
 
 | Marker | Meaning |
 | --- | --- |
@@ -142,6 +146,7 @@ agentdeck list          # current state as JSON
 | `AGENTDECK_SIDEBAR_WIDTH` | `30` | sidebar columns |
 | `AGENTDECK_NOTIFY` | `1` | set to `0` to silence notifications |
 | `AGENTDECK_TERMINALS` | `1` | set to `0` to hide windows with no agent |
+| `AGENTDECK_ZOOM` | `1` | set to `0` to stop the deck zooming to preview |
 | `AGENTDECK_POPUP` | — | `1` makes the deck exit after focusing |
 | `AGENTDECK_THEME` | `claude` | `claude`, `kanagawa`, `oxocarbon` |
 | `AGENTDECK_TRUECOLOR` | auto | `1` forces 24-bit colour, `0` disables it |

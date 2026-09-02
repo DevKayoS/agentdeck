@@ -59,9 +59,12 @@ type Model struct {
 	// only when the deck is wide enough to have somewhere to put it.
 	preview     []string
 	previewPane string
-	quitting    bool
-	spinning    bool
-	styles      styles
+	// zoomed records that the deck took the window over to show a preview, so
+	// it knows to hand it back on the way out.
+	zoomed   bool
+	quitting bool
+	spinning bool
+	styles   styles
 }
 
 // New builds a sidebar model. It reads the environment once so the render loop
@@ -113,7 +116,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		return m, nil
+		// Growing is usually the zoom landing, and the preview only becomes
+		// possible once it has: capture now rather than waiting for a poll.
+		return m, m.capture()
 	case spinMsg:
 		// Stop the ticker as soon as nothing is running; poll restarts it.
 		if !m.anyRunning() {
@@ -155,20 +160,21 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.String() {
 	case "q", "ctrl+c", "esc":
+		m = m.unzoom()
 		m.quitting = true
 		return m, tea.Quit
 	case "j", "down", "ctrl+n":
 		m.cursor, m.cursorPinned = clamp(m.cursor+1, 0, len(m.agents)-1), true
-		return m, m.capture()
+		return m.browse()
 	case "k", "up", "ctrl+p":
 		m.cursor, m.cursorPinned = clamp(m.cursor-1, 0, len(m.agents)-1), true
-		return m, m.capture()
+		return m.browse()
 	case "g", "home":
 		m.cursor, m.cursorPinned = 0, true
-		return m, m.capture()
+		return m.browse()
 	case "G", "end":
 		m.cursor, m.cursorPinned = clamp(len(m.agents)-1, 0, len(m.agents)-1), true
-		return m, m.capture()
+		return m.browse()
 	case "enter", "l", "right", " ":
 		return m.focusSelected()
 	case "x", "d":
@@ -199,6 +205,7 @@ func (m Model) onConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) focusSelected() (tea.Model, tea.Cmd) {
+	m = m.unzoom()
 	agent := m.selected()
 	if agent == nil {
 		return m, nil
@@ -419,4 +426,37 @@ func (m Model) capture() tea.Cmd {
 	return func() tea.Msg {
 		return previewMsg{pane: pane, lines: tmux.Capture(pane, lines)}
 	}
+}
+
+// browse moves through the list with the preview following the cursor. A
+// sidebar is too narrow to show a pane beside the list, so it takes the window
+// over while you look around and gives it back the moment you land somewhere.
+func (m Model) browse() (tea.Model, tea.Cmd) {
+	if m.shouldZoom() {
+		if err := tmux.SetZoom(m.selfPane, true); err == nil {
+			m.zoomed = true
+		}
+	}
+	return m, m.capture()
+}
+
+// shouldZoom reports whether the deck has to take the window over to have
+// anywhere to draw a preview.
+func (m Model) shouldZoom() bool {
+	if os.Getenv("AGENTDECK_ZOOM") == "0" {
+		return false
+	}
+	return m.hasTmux && m.selfPane != "" && !m.popup && !m.previewing()
+}
+
+// unzoom hands the window back, if the deck had taken it.
+func (m Model) unzoom() Model {
+	if !m.zoomed {
+		return m
+	}
+	if err := tmux.SetZoom(m.selfPane, false); err != nil {
+		return m
+	}
+	m.zoomed = false
+	return m
 }

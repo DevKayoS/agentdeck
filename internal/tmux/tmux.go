@@ -45,6 +45,23 @@ func Focus(pane string) error {
 	return run("select-pane", "-t", pane)
 }
 
+// SetZoom makes a pane fill its window, or hands the window back. tmux only
+// offers a toggle, so the current flag decides whether one is needed.
+func SetZoom(pane string, on bool) error {
+	pane = strings.TrimSpace(pane)
+	if pane == "" {
+		return nil
+	}
+	out, err := exec.Command("tmux", "display-message", "-p", "-t", pane, "#{window_zoomed_flag}").Output()
+	if err != nil {
+		return err
+	}
+	if (strings.TrimSpace(string(out)) == "1") == on {
+		return nil
+	}
+	return run("resize-pane", "-Z", "-t", pane)
+}
+
 // KillPane closes the pane running an agent, and takes the window with it when
 // all that would be left is the sidebar: a window holding a lone deck is an
 // empty window the user then has to close by hand.
