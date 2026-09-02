@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/DevKayoS/agentdeck/internal/state"
 )
 
@@ -368,5 +370,35 @@ func TestShortListIsNotScrolled(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("want %q on screen:\n%s", want, out)
 		}
+	}
+}
+
+func TestPreviewKeepsTheTerminalsOwnColours(t *testing.T) {
+	m := New()
+	m.width, m.height = 90, 12
+	m.agents = []state.Agent{{SessionID: "a", Label: "torre", Status: state.StatusIdle, Dir: "/tmp"}}
+	m.preview = []string{"\x1b[32mverde\x1b[0m e \x1b[31mvermelho\x1b[0m"}
+
+	out := m.View()
+	for _, want := range []string{"\x1b[32m", "\x1b[31m", "verde", "vermelho"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("want %q kept in the preview:\n%q", want, out)
+		}
+	}
+}
+
+func TestFitPreviewMeasuresColouredLinesByWhatIsVisible(t *testing.T) {
+	line := "\x1b[32m" + strings.Repeat("x", 20) + "\x1b[0m"
+
+	got := fitPreview([]string{line}, 10, 5)
+
+	if len(got) != 1 {
+		t.Fatalf("fitPreview = %q, want one line", got)
+	}
+	if visible := ansi.StringWidth(got[0]); visible != 10 {
+		t.Errorf("visible width = %d, want 10 (escapes must not count)", visible)
+	}
+	if !strings.Contains(got[0], "\x1b[32m") {
+		t.Errorf("the colour must survive the cut: %q", got[0])
 	}
 }

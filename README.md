@@ -33,8 +33,8 @@ agents alone.
 never claims you moved.
 
 Moving the cursor previews whatever it lands on, beside the list — the pane's
-real screen, captured from tmux, so you read a window without leaving the one
-you are in. A 30 column sidebar has no room for that, so it zooms over the
+real screen, captured from tmux with its own colours intact, so you read a
+window without leaving the one you are in. A 30 column sidebar has no room for that, so it zooms over the
 window while you look around and hands it straight back on `Enter`, which is
 what actually takes you there, or on `q`. `AGENTDECK_ZOOM=0` keeps the sidebar
 in its lane, preview and all.

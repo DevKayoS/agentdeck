@@ -186,7 +186,9 @@ func Capture(pane string, lines int) []string {
 	if pane == "" || lines <= 0 {
 		return nil
 	}
-	out, err := exec.Command("tmux", "capture-pane", "-p", "-t", pane, "-S", "-"+strconv.Itoa(lines)).Output()
+	// -e keeps the pane's own colours, which is the whole point of showing the
+	// real screen rather than a description of it.
+	out, err := exec.Command("tmux", "capture-pane", "-e", "-p", "-t", pane, "-S", "-"+strconv.Itoa(lines)).Output()
 	if err != nil {
 		return nil
 	}

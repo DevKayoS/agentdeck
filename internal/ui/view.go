@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/DevKayoS/agentdeck/internal/state"
 	"github.com/DevKayoS/agentdeck/internal/theme"
@@ -142,10 +143,9 @@ func (m Model) previewPanel(width int) []string {
 	if len(body) == 0 {
 		return append(head, m.styles.empty.Render(truncate("sem preview desse pane", width)))
 	}
-	for _, line := range body {
-		head = append(head, m.styles.sub.Render(line))
-	}
-	return head
+	// The captured lines carry their own colours: styling them again would
+	// paint the pane grey and throw away what it actually looked like.
+	return append(head, body...)
 }
 
 // previewHeight leaves room for the preview's own title and rule.
@@ -170,9 +170,23 @@ func fitPreview(lines []string, width, height int) []string {
 	}
 	fitted := make([]string, 0, end-start)
 	for _, line := range lines[start:end] {
-		fitted = append(fitted, truncate(strings.TrimRight(line, " "), width))
+		fitted = append(fitted, fitLine(line, width))
 	}
 	return fitted
+}
+
+// fitLine cuts one captured line to width, counting what the eye sees rather
+// than the escape sequences carrying the pane's colours, and closes any colour
+// left open so it cannot bleed into the rest of the deck.
+func fitLine(line string, width int) string {
+	line = strings.TrimRight(line, " ")
+	if ansi.StringWidth(line) > width {
+		line = ansi.Truncate(line, width, "")
+	}
+	if strings.Contains(line, "\x1b[") {
+		return line + "\x1b[0m"
+	}
+	return line
 }
 
 func (m Model) contentWidth() int {
