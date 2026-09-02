@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Opens a tmux window laid out as [agentdeck sidebar | claude].
+#
+# Usage: agentdeck-window [directory] [command]
+#   directory  where the agent runs (default: current directory)
+#   command    what to launch on the right (default: $AGENTDECK_AGENT_CMD, else claude)
+set -euo pipefail
+
+if [ -z "${TMUX:-}" ]; then
+  echo "agentdeck-window: precisa rodar dentro do tmux" >&2
+  exit 1
+fi
+
+dir=${1:-$PWD}
+agent_cmd=${2:-${AGENTDECK_AGENT_CMD:-claude}}
+sidebar_width=${AGENTDECK_SIDEBAR_WIDTH:-30}
+name=$(basename "$dir")
+
+tmux new-window -c "$dir" -n "$name"
+tmux split-window -hb -l "$sidebar_width" -c "$dir" "agentdeck"
+tmux select-pane -R
+tmux send-keys "$agent_cmd" C-m

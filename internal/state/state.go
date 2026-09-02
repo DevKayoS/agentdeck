@@ -1,0 +1,122 @@
+// Package state reads and writes the on-disk records that describe every
+// Claude Code agent session agentdeck knows about.
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Status is the lifecycle phase of an agent, as reported by Claude Code hooks.
+type Status string
+
+const (
+	StatusIdle    Status = "idle"    // registered, no prompt yet
+	StatusRunning Status = "running" // actively working on a turn
+	StatusWaiting Status = "waiting" // asking the user for something
+	StatusDone    Status = "done"    // finished its turn
+)
+
+// StaleAfter is how long a record may go without an update before agentdeck
+// treats the agent as gone. Hooks refresh records on every tool call, so a
+// live agent updates far more often than this.
+const StaleAfter = 12 * time.Hour
+
+// Tmux locates an agent inside a running tmux server.
+type Tmux struct {
+	Pane    string `json:"pane,omitempty"`
+	Window  string `json:"window,omitempty"`
+	Session string `json:"session,omitempty"`
+}
+
+// Agent is one Claude Code session.
+type Agent struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
+	Dir       string `json:"dir"`
+	Branch    string `json:"branch,omitempty"`
+	Status    Status `json:"status"`
+	Tool      string `json:"tool,omitempty"`
+	Message   string `json:"message,omitempty"`
+	Tmux      Tmux   `json:"tmux,omitempty"`
+	StartedAt int64  `json:"started_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+// Stale reports whether the record is too old to still describe a live agent.
+func (a Agent) Stale(now time.Time) bool {
+	return now.Sub(time.Unix(a.UpdatedAt, 0)) > StaleAfter
+}
+
+// Since is how long the agent has held its current status.
+func (a Agent) Since(now time.Time) time.Duration {
+	return now.Sub(time.Unix(a.UpdatedAt, 0))
+}
+
+// Dir returns the directory holding agent records. AGENTDECK_DIR overrides it,
+// otherwise it follows XDG_DATA_HOME with the usual ~/.local/share fallback.
+func Dir() string {
+	if custom := strings.TrimSpace(os.Getenv("AGENTDECK_DIR")); custom != "" {
+		return custom
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+		return filepath.Join(xdg, "agentdeck", "agents")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "agentdeck", "agents")
+	}
+	return filepath.Join(home, ".local", "share", "agentdeck", "agents")
+}
+
+// Load reads every agent record, newest activity first. Unreadable or
+// malformed files are skipped rather than failing the whole listing, so one
+// half-written record never blanks the sidebar.
+func Load() ([]Agent, error) {
+	dir := Dir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	now := time.Now()
+	agents := make([]Agent, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		agent, err := read(filepath.Join(dir, entry.Name()))
+		if err != nil || agent.Stale(now) {
+			continue
+		}
+		agents = append(agents, agent)
+	}
+
+	sort.SliceStable(agents, func(i, j int) bool {
+		return agents[i].StartedAt < agents[j].StartedAt
+	})
+	return agents, nil
+}
+
+func read(path string) (Agent, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Agent{}, err
+	}
+	var agent Agent
+	if err := json.Unmarshal(raw, &agent); err != nil {
+		return Agent{}, err
+	}
+	if agent.SessionID == "" {
+		return Agent{}, errors.New("record has no session_id")
+	}
+	return agent, nil
+}

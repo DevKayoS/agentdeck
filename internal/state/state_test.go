@@ -1,0 +1,86 @@
+package state
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+)
+
+func writeFixture(t *testing.T, dir, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+		t.Fatalf("fixture %s: %v", name, err)
+	}
+}
+
+func TestLoadSkipsUnreadableAndStaleRecords(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AGENTDECK_DIR", dir)
+
+	now := time.Now().Unix()
+	old := time.Now().Add(-2 * StaleAfter).Unix()
+
+	writeFixture(t, dir, "a.json", `{"session_id":"a","label":"first","status":"done","started_at":1,"updated_at":`+itoa(now)+`}`)
+	writeFixture(t, dir, "b.json", `{"session_id":"b","label":"second","status":"running","started_at":2,"updated_at":`+itoa(now)+`}`)
+	writeFixture(t, dir, "stale.json", `{"session_id":"c","label":"gone","started_at":0,"updated_at":`+itoa(old)+`}`)
+	writeFixture(t, dir, "broken.json", `{not json`)
+	writeFixture(t, dir, "nosession.json", `{"label":"orphan","updated_at":`+itoa(now)+`}`)
+	writeFixture(t, dir, "notes.txt", `ignored`)
+
+	agents, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(agents) != 2 {
+		t.Fatalf("want 2 agents, got %d: %+v", len(agents), agents)
+	}
+	if agents[0].Label != "first" || agents[1].Label != "second" {
+		t.Fatalf("agents not ordered by started_at: %+v", agents)
+	}
+}
+
+func TestLoadMissingDirIsEmptyNotError(t *testing.T) {
+	t.Setenv("AGENTDECK_DIR", filepath.Join(t.TempDir(), "does-not-exist"))
+	agents, err := Load()
+	if err != nil {
+		t.Fatalf("want no error for missing dir, got %v", err)
+	}
+	if len(agents) != 0 {
+		t.Fatalf("want no agents, got %d", len(agents))
+	}
+}
+
+func TestDirPrefersOverrideThenXDG(t *testing.T) {
+	t.Setenv("AGENTDECK_DIR", "/custom/place")
+	if got := Dir(); got != "/custom/place" {
+		t.Fatalf("AGENTDECK_DIR ignored: %s", got)
+	}
+
+	t.Setenv("AGENTDECK_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "/xdg")
+	want := filepath.Join("/xdg", "agentdeck", "agents")
+	if got := Dir(); got != want {
+		t.Fatalf("want %s, got %s", want, got)
+	}
+}
+
+func TestStaleAndSince(t *testing.T) {
+	now := time.Now()
+	fresh := Agent{UpdatedAt: now.Add(-30 * time.Second).Unix()}
+	if fresh.Stale(now) {
+		t.Fatal("30s old record must not be stale")
+	}
+	if got := fresh.Since(now); got < 29*time.Second || got > 31*time.Second {
+		t.Fatalf("Since off: %v", got)
+	}
+	old := Agent{UpdatedAt: now.Add(-StaleAfter - time.Minute).Unix()}
+	if !old.Stale(now) {
+		t.Fatal("record past StaleAfter must be stale")
+	}
+}
+
+func itoa(v int64) string {
+	return strconv.FormatInt(v, 10)
+}

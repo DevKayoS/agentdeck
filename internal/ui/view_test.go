@@ -1,0 +1,103 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DevKayoS/agentdeck/internal/state"
+)
+
+func TestTruncate(t *testing.T) {
+	cases := []struct {
+		in    string
+		width int
+		want  string
+	}{
+		{"IS-2943", 30, "IS-2943"},
+		{"IS-2943-branch-comprida", 10, "IS-2943-b…"},
+		{"abc", 1, "…"},
+		{"abc", 0, ""},
+		{"acentuação", 30, "acentuação"},
+	}
+	for _, tc := range cases {
+		if got := truncate(tc.in, tc.width); got != tc.want {
+			t.Errorf("truncate(%q,%d) = %q, want %q", tc.in, tc.width, got, tc.want)
+		}
+	}
+}
+
+func TestHumanizeAge(t *testing.T) {
+	cases := map[time.Duration]string{
+		4 * time.Second:  "4s",
+		90 * time.Second: "1m",
+		3 * time.Hour:    "3h",
+	}
+	for d, want := range cases {
+		if got := humanizeAge(d); got != want {
+			t.Errorf("humanizeAge(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestMarkerSpinsOnlyWhileRunning(t *testing.T) {
+	m := New()
+	if got := m.marker(state.StatusDone); got != "●" {
+		t.Errorf("done marker = %q", got)
+	}
+	if got := m.marker(state.StatusIdle); got != "○" {
+		t.Errorf("idle marker = %q", got)
+	}
+
+	first := m.marker(state.StatusRunning)
+	m.frame++
+	if second := m.marker(state.StatusRunning); second == first {
+		t.Error("running marker must advance between frames")
+	}
+}
+
+func TestSubtitleReflectsStatus(t *testing.T) {
+	m := New()
+	now := time.Now()
+	at := now.Add(-5 * time.Second).Unix()
+
+	running := state.Agent{Status: state.StatusRunning, Tool: "Bash", UpdatedAt: at}
+	if got := m.subtitle(running, now); !strings.Contains(got, "Bash") {
+		t.Errorf("running subtitle lost the tool: %q", got)
+	}
+
+	waiting := state.Agent{Status: state.StatusWaiting, UpdatedAt: at}
+	if got := m.subtitle(waiting, now); !strings.Contains(got, "esperando") {
+		t.Errorf("waiting subtitle = %q", got)
+	}
+
+	done := state.Agent{Status: state.StatusDone, UpdatedAt: at}
+	if got := m.subtitle(done, now); !strings.Contains(got, "terminou") {
+		t.Errorf("done subtitle = %q", got)
+	}
+}
+
+func TestViewListsAgentsAndMarksCursor(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{
+		{SessionID: "a", Label: "IS-2943", Status: state.StatusDone, UpdatedAt: time.Now().Unix()},
+		{SessionID: "b", Label: "lampzap", Status: state.StatusRunning, Tool: "Edit", UpdatedAt: time.Now().Unix()},
+	}
+	m.cursor = 1
+
+	out := m.View()
+	for _, want := range []string{"AGENTES", "IS-2943", "lampzap", "▎", "j/k mover"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("View() missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestViewWithoutAgentsShowsEmptyState(t *testing.T) {
+	m := New()
+	m.width = 30
+	if out := m.View(); !strings.Contains(out, "nenhum agente ativo") {
+		t.Errorf("empty View() = %q", out)
+	}
+}
