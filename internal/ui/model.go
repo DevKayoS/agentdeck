@@ -4,6 +4,8 @@ package ui
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -70,16 +72,23 @@ func New() Model {
 // Init starts polling. The spinner only starts once an agent is actually
 // working, so an idle deck costs nothing between polls.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(poll(activePollInterval), tea.EnterAltScreen)
+	return tea.Batch(poll(activePollInterval, m.hasTmux), tea.EnterAltScreen)
 }
 
-func poll(interval time.Duration) tea.Cmd {
+func poll(interval time.Duration, withTmux bool) tea.Cmd {
 	return tea.Tick(interval, func(time.Time) tea.Msg {
 		agents, err := state.Load()
 		if err != nil {
-			return pollMsg{agents: nil}
+			agents = nil
 		}
-		return pollMsg{agents: agents, windows: tmux.PaneWindows()}
+		var panes []tmux.Pane
+		if withTmux {
+			panes = tmux.Panes()
+		}
+		if showTerminals() {
+			agents = merge(agents, panes)
+		}
+		return pollMsg{agents: agents, windows: tmux.PaneWindows(panes)}
 	})
 }
 
@@ -114,9 +123,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cursor = clamp(m.cursor, 0, len(m.agents)-1)
 		if !m.spinning && m.anyRunning() {
 			m.spinning = true
-			return m, tea.Batch(poll(m.pollInterval()), spin())
+			return m, tea.Batch(poll(m.pollInterval(), m.hasTmux), spin())
 		}
-		return m, poll(m.pollInterval())
+		return m, poll(m.pollInterval(), m.hasTmux)
 	case flashMsg:
 		m.flash = msg.text
 		return m, clearFlash()
@@ -154,7 +163,7 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "n":
 		return m.spawnNew()
 	case "r":
-		return m, poll(activePollInterval)
+		return m, poll(activePollInterval, m.hasTmux)
 	}
 	return m, nil
 }
@@ -264,4 +273,98 @@ func currentIndex(agents []state.Agent, windows map[string]string, selfPane stri
 		}
 	}
 	return -1
+}
+
+// showTerminals reports whether plain tmux windows belong in the list.
+func showTerminals() bool {
+	return os.Getenv("AGENTDECK_TERMINALS") != "0"
+}
+
+// merge lays the agents out in tmux window order and fills the gaps with the
+// windows that hold no agent, so the deck lists every place you can land in,
+// not only the ones running Claude Code. Agents with no pane keep the tail of
+// the list, since there is no window to sort them by.
+func merge(agents []state.Agent, panes []tmux.Pane) []state.Agent {
+	windows := tmux.PaneWindows(panes)
+	taken := make(map[string]bool, len(agents))
+	for _, agent := range agents {
+		if window := windows[agent.Tmux.Pane]; window != "" {
+			taken[window] = true
+		}
+	}
+
+	rows := append([]state.Agent(nil), agents...)
+	for _, pane := range terminalPanes(panes) {
+		if taken[pane.Window] {
+			continue
+		}
+		taken[pane.Window] = true
+		rows = append(rows, terminal(pane))
+	}
+
+	sortRows(rows, windows, panes)
+	return rows
+}
+
+// terminalPanes picks one pane per window to stand for it: the active one when
+// it is not a sidebar, else any other pane. A window running nothing but the
+// sidebar has nowhere useful to jump to, so it yields none.
+func terminalPanes(panes []tmux.Pane) []tmux.Pane {
+	chosen := make(map[string]tmux.Pane)
+	for _, pane := range panes {
+		if pane.Command == "agentdeck" {
+			continue
+		}
+		if current, ok := chosen[pane.Window]; ok && current.Active {
+			continue
+		}
+		chosen[pane.Window] = pane
+	}
+
+	picked := make([]tmux.Pane, 0, len(chosen))
+	for _, pane := range chosen {
+		picked = append(picked, pane)
+	}
+	return picked
+}
+
+// terminal describes a window with no agent in it. The window name is only
+// worth showing when tmux has not defaulted it to the running command.
+func terminal(pane tmux.Pane) state.Agent {
+	label := pane.Name
+	if label == "" || label == pane.Command {
+		label = filepath.Base(pane.Path)
+	}
+	return state.Agent{
+		SessionID: "tmux:" + pane.ID,
+		Label:     label,
+		Dir:       pane.Path,
+		Status:    state.StatusTerminal,
+		Tool:      pane.Command,
+		Tmux:      state.Tmux{Pane: pane.ID, Window: pane.Window, Session: pane.Session, Index: pane.Index},
+		UpdatedAt: time.Now().Unix(),
+	}
+}
+
+// sortRows orders the list the way tmux orders its windows, so the sidebar
+// reads like the window bar it sits next to.
+func sortRows(rows []state.Agent, windows map[string]string, panes []tmux.Pane) {
+	place := make(map[string]tmux.Pane, len(panes))
+	for _, pane := range panes {
+		place[pane.Window] = pane
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		left, leftOK := place[windows[rows[i].Tmux.Pane]]
+		right, rightOK := place[windows[rows[j].Tmux.Pane]]
+		switch {
+		case leftOK != rightOK:
+			return leftOK
+		case !leftOK:
+			return rows[i].StartedAt < rows[j].StartedAt
+		case left.Session != right.Session:
+			return left.Session < right.Session
+		default:
+			return left.Index < right.Index
+		}
+	})
 }

@@ -20,6 +20,12 @@ var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 // deck answers "which one am I in?" without the user having to guess.
 const currentTag = "aqui"
 
+// terminalMarker stands for a tmux window with no agent in it.
+const terminalMarker = "▫"
+
+// shells run in most windows, so naming one says nothing the path does not.
+var shells = map[string]bool{"bash": true, "fish": true, "sh": true, "zsh": true}
+
 // styles are derived once per palette so rendering stays allocation-light.
 type styles struct {
 	header   lipgloss.Style
@@ -52,10 +58,11 @@ func newStyles(p theme.Palette) styles {
 		flash:    lipgloss.NewStyle().Foreground(p.Waiting),
 		empty:    lipgloss.NewStyle().Foreground(p.Faint),
 		marker: map[state.Status]lipgloss.Style{
-			state.StatusDone:    lipgloss.NewStyle().Foreground(p.Done),
-			state.StatusWaiting: lipgloss.NewStyle().Foreground(p.Waiting),
-			state.StatusRunning: lipgloss.NewStyle().Foreground(p.Running),
-			state.StatusIdle:    lipgloss.NewStyle().Foreground(p.Idle),
+			state.StatusTerminal: lipgloss.NewStyle().Foreground(p.Faint),
+			state.StatusDone:     lipgloss.NewStyle().Foreground(p.Done),
+			state.StatusWaiting:  lipgloss.NewStyle().Foreground(p.Waiting),
+			state.StatusRunning:  lipgloss.NewStyle().Foreground(p.Running),
+			state.StatusIdle:     lipgloss.NewStyle().Foreground(p.Idle),
 		},
 	}
 }
@@ -88,7 +95,7 @@ func (m Model) contentWidth() int {
 // header is deliberately quiet: lowercase, muted, with the count on the right.
 func (m Model) header(width int) string {
 	title := m.styles.header.Render("agentes")
-	count := m.styles.count.Render(fmt.Sprintf("%d", len(m.agents)))
+	count := m.styles.count.Render(fmt.Sprintf("%d", m.agentCount()))
 	gap := width - lipgloss.Width(title) - lipgloss.Width(count)
 	if gap < 1 {
 		gap = 1
@@ -145,8 +152,22 @@ func (m Model) markerStyle(status state.Status) lipgloss.Style {
 	return m.styles.marker[state.StatusIdle]
 }
 
+// agentCount is the number of real Claude Code sessions, so listing terminals
+// never inflates the header.
+func (m Model) agentCount() int {
+	var n int
+	for _, agent := range m.agents {
+		if agent.Status != state.StatusTerminal {
+			n++
+		}
+	}
+	return n
+}
+
 func (m Model) marker(status state.Status) string {
 	switch status {
+	case state.StatusTerminal:
+		return terminalMarker
 	case state.StatusRunning:
 		return spinnerFrames[m.frame%len(spinnerFrames)]
 	case state.StatusDone, state.StatusWaiting:
@@ -160,6 +181,8 @@ func (m Model) marker(status state.Status) string {
 func (m Model) subtitle(agent state.Agent, now time.Time) string {
 	age := humanizeAge(agent.Since(now))
 	switch agent.Status {
+	case state.StatusTerminal:
+		return terminalContext(agent)
 	case state.StatusDone:
 		return "terminou · " + age
 	case state.StatusWaiting:
@@ -175,6 +198,20 @@ func (m Model) subtitle(agent state.Agent, now time.Time) string {
 	default:
 		return contextLabel(agent) + " · " + age
 	}
+}
+
+// terminalContext describes a plain window: its path, plus whatever is running
+// there when that is more than a shell prompt.
+func terminalContext(agent state.Agent) string {
+	context := shortenPath(agent.Dir)
+	if agent.Tool != "" && !shells[agent.Tool] {
+		context = agent.Tool + " · " + context
+	}
+	if agent.Tmux.Index > 0 {
+		// The window number is what you type to get there, so it leads.
+		return fmt.Sprintf("%d · %s", agent.Tmux.Index, context)
+	}
+	return context
 }
 
 func contextLabel(agent state.Agent) string {
@@ -200,12 +237,21 @@ func shortenPath(dir string) string {
 func (m Model) footer(width int) string {
 	rule := m.styles.rule.Render(strings.Repeat("─", width))
 	if m.confirmX {
-		return rule + "\n" + m.styles.flash.Render(truncate("matar agente? y/n", width))
+		return rule + "\n" + m.styles.flash.Render(truncate(m.confirmPrompt(), width))
 	}
 	if m.flash != "" {
 		return rule + "\n" + m.styles.flash.Render(truncate(m.flash, width))
 	}
 	return rule + "\n" + m.hints(width)
+}
+
+// confirmPrompt names what x is about to close, since a terminal row is the
+// user's own shell rather than an agent.
+func (m Model) confirmPrompt() string {
+	if agent := m.selected(); agent != nil && agent.Status == state.StatusTerminal {
+		return "fechar esse pane? y/n"
+	}
+	return "matar agente? y/n"
 }
 
 // hints renders the key legend with the keys themselves picked out.

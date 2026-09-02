@@ -156,3 +156,75 @@ func TestCurrentAgentIsTaggedInTheRow(t *testing.T) {
 		t.Errorf("the tag landed on the wrong agent:\n%s", out)
 	}
 }
+
+func TestTerminalRowShowsItsPathAndNoAge(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{{
+		SessionID: "tmux:%4",
+		Label:     "agentdeck",
+		Dir:       filepath.Join(os.Getenv("HOME"), "agentdeck"),
+		Status:    state.StatusTerminal,
+		Tool:      "fish",
+		UpdatedAt: time.Now().Add(-3 * time.Hour).Unix(),
+	}}
+
+	out := m.View()
+	if !strings.Contains(out, "~/agentdeck") {
+		t.Errorf("want the terminal path in:\n%s", out)
+	}
+	if strings.Contains(out, "3h") {
+		t.Errorf("a terminal has no turn to age:\n%s", out)
+	}
+	if !strings.Contains(out, terminalMarker) {
+		t.Errorf("want the terminal marker %q in:\n%s", terminalMarker, out)
+	}
+}
+
+func TestTerminalRunningSomethingShowsTheCommand(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{
+		{SessionID: "tmux:%5", Label: "torre", Dir: "/tmp", Status: state.StatusTerminal, Tool: "nvim"},
+		{SessionID: "tmux:%6", Label: "shell", Dir: "/tmp", Status: state.StatusTerminal, Tool: "fish"},
+	}
+
+	out := m.View()
+	if !strings.Contains(out, "nvim · ") {
+		t.Errorf("want the running command in:\n%s", out)
+	}
+	if strings.Contains(out, "fish · ") {
+		t.Errorf("a bare shell is noise, not context:\n%s", out)
+	}
+}
+
+func TestHeaderCountsAgentsNotTerminals(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{
+		{SessionID: "a", Label: "um", Status: state.StatusIdle},
+		{SessionID: "tmux:%1", Label: "dois", Status: state.StatusTerminal},
+	}
+
+	if got := m.header(30); !strings.HasSuffix(strings.TrimRight(got, " "), "1") {
+		t.Errorf("header = %q, want it to count only the agent", got)
+	}
+}
+
+func TestConfirmNamesWhatIsBeingClosed(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{
+		{SessionID: "a", Label: "agente", Status: state.StatusIdle},
+		{SessionID: "tmux:%1", Label: "shell", Status: state.StatusTerminal},
+	}
+	m.confirmX = true
+
+	if got := m.footer(30); !strings.Contains(got, "matar agente?") {
+		t.Errorf("footer = %q, want the agent wording", got)
+	}
+	m.cursor = 1
+	if got := m.footer(30); !strings.Contains(got, "fechar esse pane?") {
+		t.Errorf("footer = %q, want the terminal wording", got)
+	}
+}

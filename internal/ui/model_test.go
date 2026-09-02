@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/DevKayoS/agentdeck/internal/state"
+	"github.com/DevKayoS/agentdeck/internal/tmux"
 )
 
 func modelWithAgents(n int) Model {
@@ -187,5 +188,50 @@ func TestCurrentIsUnsetWithoutATmuxWindow(t *testing.T) {
 	updated, _ := m.Update(pollMsg{agents: m.agents, windows: nil})
 	if got := updated.(Model).current; got != -1 {
 		t.Errorf("current = %d, want -1", got)
+	}
+}
+
+func panes() []tmux.Pane {
+	return []tmux.Pane{
+		{ID: "%1", Window: "@1", Session: "0", Index: 1, Name: "fish", Active: true, Command: "fish", Path: "/home/kayo"},
+		{ID: "%2", Window: "@2", Session: "0", Index: 2, Name: "torre", Active: true, Command: "claude", Path: "/home/kayo/torre"},
+		{ID: "%3", Window: "@2", Session: "0", Index: 2, Name: "torre", Command: "agentdeck", Path: "/home/kayo/torre"},
+		{ID: "%4", Window: "@3", Session: "0", Index: 3, Name: "kayo", Active: true, Command: "fish", Path: "/home/kayo/agentdeck"},
+	}
+}
+
+func TestTerminalsFillTheWindowsWithoutAgents(t *testing.T) {
+	agents := []state.Agent{{SessionID: "a", Label: "torre", Tmux: state.Tmux{Pane: "%2"}}}
+
+	got := merge(agents, panes())
+
+	if len(got) != 3 {
+		t.Fatalf("got %d rows, want the agent plus two terminals: %v", len(got), got)
+	}
+	if got[0].Label != "kayo" || got[0].Status != state.StatusTerminal {
+		t.Errorf("row 0 = %+v, want the window 1 terminal named after its folder", got[0])
+	}
+	if got[1].Label != "torre" || got[1].Status == state.StatusTerminal {
+		t.Errorf("row 1 = %+v, want the agent in window 2", got[1])
+	}
+	if got[2].Label != "kayo" || got[2].Tmux.Pane != "%4" {
+		t.Errorf("row 2 = %+v, want the window 3 terminal", got[2])
+	}
+}
+
+func TestTerminalsSkipSidebarOnlyWindows(t *testing.T) {
+	only := []tmux.Pane{{ID: "%9", Window: "@9", Session: "0", Index: 9, Name: "kayo", Active: true, Command: "agentdeck", Path: "/home/kayo"}}
+	if got := merge(nil, only); len(got) != 0 {
+		t.Errorf("got %v, want no row for a window holding only the sidebar", got)
+	}
+}
+
+func TestAgentsWithoutAPaneKeepTheirPlace(t *testing.T) {
+	agents := []state.Agent{{SessionID: "a", Label: "solto", StartedAt: 5}}
+
+	got := merge(agents, panes())
+
+	if len(got) != 4 || got[3].Label != "solto" {
+		t.Errorf("got %v, want the pane-less agent last", got)
 	}
 }

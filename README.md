@@ -23,12 +23,17 @@ the folder it runs in while the conversation has no title yet. The agent
 sharing a tmux window with the sidebar is tagged `aqui`, and the deck opens
 with the cursor already on it.
 
+Windows running no agent are listed too, in tmux window order, with the window
+number you would type to reach them — the deck lists everywhere you can land,
+not only Claude Code. Set `AGENTDECK_TERMINALS=0` to list agents alone.
+
 | Marker | Meaning |
 | --- | --- |
 | `●` green | the agent finished its turn |
 | `●` yellow | the agent is waiting for you |
 | `⠹` spinner (blue) | the agent is working |
 | `○` grey | registered, idle |
+| `▫` faint | a tmux window with no agent — your own terminals |
 
 A desktop notification fires on the same two events that matter — finished and
 waiting — on WSL (Windows toast), macOS, and Linux.
@@ -123,6 +128,7 @@ agentdeck list          # current state as JSON
 | `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window` launches |
 | `AGENTDECK_SIDEBAR_WIDTH` | `30` | sidebar columns |
 | `AGENTDECK_NOTIFY` | `1` | set to `0` to silence notifications |
+| `AGENTDECK_TERMINALS` | `1` | set to `0` to hide windows with no agent |
 | `AGENTDECK_POPUP` | — | `1` makes the deck exit after focusing |
 | `AGENTDECK_THEME` | `claude` | `claude`, `kanagawa`, `oxocarbon` |
 | `AGENTDECK_TRUECOLOR` | auto | `1` forces 24-bit colour, `0` disables it |

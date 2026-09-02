@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -64,21 +65,68 @@ func CurrentPane() string {
 	return strings.TrimSpace(os.Getenv("TMUX_PANE"))
 }
 
-// PaneWindows maps every pane in the server to the window holding it, so the
-// deck can tell which agent shares a window with the sidebar. A tmux that is
-// not running yields an empty map rather than an error: the deck still renders,
-// it just cannot point at a current agent.
-func PaneWindows() map[string]string {
-	out, err := exec.Command("tmux", "list-panes", "-a", "-F", "#{pane_id} #{window_id}").Output()
+// Pane is one tmux pane and the window it lives in. It carries enough context
+// for the deck to describe a window that holds no agent at all.
+type Pane struct {
+	ID      string
+	Window  string
+	Session string
+	Index   int
+	Name    string
+	Active  bool
+	Command string
+	Path    string
+}
+
+// paneFormat is tab separated because a pane path may contain spaces.
+const paneFormat = "#{pane_id}\t#{window_id}\t#{session_name}\t#{window_index}\t" +
+	"#{window_name}\t#{pane_active}\t#{pane_current_command}\t#{pane_current_path}"
+
+// Panes lists every pane in the server. A tmux that is not running yields no
+// panes rather than an error: the deck still renders, it just cannot say which
+// window anything is in.
+func Panes() []Pane {
+	out, err := exec.Command("tmux", "list-panes", "-a", "-F", paneFormat).Output()
 	if err != nil {
 		return nil
 	}
-	windows := make(map[string]string)
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 2 {
-			windows[fields[0]] = fields[1]
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	panes := make([]Pane, 0, len(lines))
+	for _, line := range lines {
+		if pane, ok := parsePane(line); ok {
+			panes = append(panes, pane)
 		}
+	}
+	return panes
+}
+
+func parsePane(line string) (Pane, bool) {
+	fields := strings.Split(line, "\t")
+	if len(fields) != 8 {
+		return Pane{}, false
+	}
+	index, err := strconv.Atoi(fields[3])
+	if err != nil {
+		return Pane{}, false
+	}
+	return Pane{
+		ID:      fields[0],
+		Window:  fields[1],
+		Session: fields[2],
+		Index:   index,
+		Name:    fields[4],
+		Active:  fields[5] == "1",
+		Command: fields[6],
+		Path:    fields[7],
+	}, true
+}
+
+// PaneWindows maps every pane to the window holding it, so the deck can tell
+// which agent shares a window with the sidebar.
+func PaneWindows(panes []Pane) map[string]string {
+	windows := make(map[string]string, len(panes))
+	for _, pane := range panes {
+		windows[pane.ID] = pane.Window
 	}
 	return windows
 }

@@ -20,6 +20,10 @@ const (
 	StatusRunning Status = "running" // actively working on a turn
 	StatusWaiting Status = "waiting" // asking the user for something
 	StatusDone    Status = "done"    // finished its turn
+
+	// StatusTerminal is not a Claude Code state: it marks a tmux window the
+	// deck lists so plain terminals stay reachable alongside the agents.
+	StatusTerminal Status = "terminal"
 )
 
 // StaleAfter is how long a record may go without an update before agentdeck
@@ -32,6 +36,8 @@ type Tmux struct {
 	Pane    string `json:"pane,omitempty"`
 	Window  string `json:"window,omitempty"`
 	Session string `json:"session,omitempty"`
+	// Index is the window number you would type after the tmux prefix.
+	Index int `json:"index,omitempty"`
 }
 
 // Agent is one Claude Code session.
