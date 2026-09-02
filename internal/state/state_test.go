@@ -84,3 +84,48 @@ func TestStaleAndSince(t *testing.T) {
 func itoa(v int64) string {
 	return strconv.FormatInt(v, 10)
 }
+
+func TestRemoveDeletesTheRecord(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AGENTDECK_DIR", dir)
+
+	now := itoa(time.Now().Unix())
+	writeFixture(t, dir, "a.json", `{"session_id":"a","label":"first","status":"idle","started_at":1,"updated_at":`+now+`}`)
+	writeFixture(t, dir, "b.json", `{"session_id":"b","label":"second","status":"idle","started_at":2,"updated_at":`+now+`}`)
+
+	if err := Remove("a"); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+
+	agents, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(agents) != 1 || agents[0].SessionID != "b" {
+		t.Fatalf("want only b left, got %+v", agents)
+	}
+}
+
+func TestRemoveIsQuietWhenTheRecordIsAlreadyGone(t *testing.T) {
+	t.Setenv("AGENTDECK_DIR", t.TempDir())
+	if err := Remove("never-existed"); err != nil {
+		t.Fatalf("want no error for a missing record, got %v", err)
+	}
+}
+
+func TestRemoveRejectsIDsThatEscapeTheDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AGENTDECK_DIR", dir)
+
+	outside := filepath.Join(dir, "..", "victim.json")
+	if err := os.WriteFile(outside, []byte("keep me"), 0o600); err != nil {
+		t.Fatalf("fixture: %v", err)
+	}
+
+	if err := Remove("../victim"); err == nil {
+		t.Fatal("want an error for an id with a path separator")
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("Remove deleted a file outside the dir: %v", err)
+	}
+}

@@ -322,3 +322,27 @@ func TestLosingFocusHandsTheWindowBack(t *testing.T) {
 		t.Error("clicking away from a zoomed deck must not leave the window covered")
 	}
 }
+
+func TestLiveDropsAgentsWhosePaneIsGone(t *testing.T) {
+	agents := []state.Agent{
+		{SessionID: "alive", Tmux: state.Tmux{Pane: "%1"}},
+		{SessionID: "dead", Tmux: state.Tmux{Pane: "%31"}},
+		{SessionID: "no-pane"},
+	}
+	panes := []tmux.Pane{{ID: "%1", Window: "@1"}}
+
+	got := live(agents, panes)
+	if len(got) != 2 {
+		t.Fatalf("want the dead pane dropped, got %+v", got)
+	}
+	if got[0].SessionID != "alive" || got[1].SessionID != "no-pane" {
+		t.Fatalf("wrong rows survived: %+v", got)
+	}
+}
+
+func TestLiveKeepsEverythingWhenTmuxSaysNothing(t *testing.T) {
+	agents := []state.Agent{{SessionID: "a", Tmux: state.Tmux{Pane: "%1"}}}
+	if got := live(agents, nil); len(got) != 1 {
+		t.Fatalf("an unreachable tmux must not empty the deck, got %+v", got)
+	}
+}

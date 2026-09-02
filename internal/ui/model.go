@@ -96,6 +96,7 @@ func poll(interval time.Duration, withTmux bool) tea.Cmd {
 		if withTmux {
 			panes = tmux.Panes()
 		}
+		agents = live(agents, panes)
 		if showTerminals() {
 			agents = merge(agents, panes)
 		}
@@ -202,10 +203,25 @@ func (m Model) onConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if agent == nil {
 		return m, nil
 	}
-	if err := tmux.KillPane(agent.Tmux.Pane); err != nil {
-		return m, func() tea.Msg { return flashMsg{text: "nao deu pra matar: " + err.Error()} }
+	// A record outlives its pane, so forgetting it is the part that must
+	// happen either way: a pane that is already gone still leaves a row the
+	// user has no other way to clear.
+	killErr := tmux.KillPane(agent.Tmux.Pane)
+	forgetErr := m.forget(*agent)
+	if killErr != nil && forgetErr != nil {
+		return m, func() tea.Msg { return flashMsg{text: "nao deu pra matar: " + killErr.Error()} }
 	}
 	return m, func() tea.Msg { return flashMsg{text: "matei " + agent.Label} }
+}
+
+// forget drops the on-disk record for an agent. Rows that only stand for a
+// tmux window have no record to drop, so they report success once the pane is
+// gone.
+func (m Model) forget(agent state.Agent) error {
+	if agent.Status == state.StatusTerminal {
+		return nil
+	}
+	return state.Remove(agent.SessionID)
 }
 
 func (m Model) focusSelected() (tea.Model, tea.Cmd) {
@@ -299,6 +315,34 @@ func currentIndex(agents []state.Agent, windows map[string]string, selfPane stri
 		}
 	}
 	return -1
+}
+
+// live drops agents whose tmux pane no longer exists. Claude Code deletes a
+// record on SessionEnd, but a pane killed outright never runs that hook, so
+// without this a dead agent sits in the sidebar until StaleAfter. The record
+// goes with it, since the pane is never coming back.
+//
+// An empty pane list means tmux told us nothing — it is not running, or the
+// deck is not polling it — and that must never be read as "every pane died".
+func live(agents []state.Agent, panes []tmux.Pane) []state.Agent {
+	if len(panes) == 0 {
+		return agents
+	}
+	alive := make(map[string]bool, len(panes))
+	for _, pane := range panes {
+		alive[pane.ID] = true
+	}
+
+	kept := make([]state.Agent, 0, len(agents))
+	for _, agent := range agents {
+		// A record written outside tmux has no pane to outlive.
+		if agent.Tmux.Pane == "" || alive[agent.Tmux.Pane] {
+			kept = append(kept, agent)
+			continue
+		}
+		_ = state.Remove(agent.SessionID)
+	}
+	return kept
 }
 
 // showTerminals reports whether plain tmux windows belong in the list.

@@ -128,3 +128,22 @@ func read(path string) (Agent, error) {
 	}
 	return agent, nil
 }
+
+// Remove deletes the record for a session. It is how the deck forgets an agent
+// whose pane is gone: Claude Code drops its record on SessionEnd, but a pane
+// killed outright never gets to run that hook, so the record would otherwise
+// linger until StaleAfter. A record that is already gone is a success.
+func Remove(sessionID string) error {
+	name := strings.TrimSpace(sessionID)
+	if name == "" {
+		return errors.New("no session id to remove")
+	}
+	if name != filepath.Base(name) || strings.ContainsRune(name, os.PathSeparator) {
+		return errors.New("session id is not a plain file name: " + sessionID)
+	}
+	err := os.Remove(filepath.Join(Dir(), name+".json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
