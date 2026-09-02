@@ -312,3 +312,13 @@ func TestDisablingZoomKeepsTheSidebarPut(t *testing.T) {
 		t.Error("AGENTDECK_ZOOM=0 must keep the deck in its lane")
 	}
 }
+
+func TestLosingFocusHandsTheWindowBack(t *testing.T) {
+	m := modelWithAgents(2)
+	m.hasTmux, m.selfPane, m.width, m.zoomed = true, "%1", 30, true
+
+	updated, _ := m.Update(tea.BlurMsg{})
+	if updated.(Model).zoomed {
+		t.Error("clicking away from a zoomed deck must not leave the window covered")
+	}
+}

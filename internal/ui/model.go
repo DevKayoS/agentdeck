@@ -139,6 +139,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(poll(m.pollInterval(), m.hasTmux), spin(), m.capture())
 		}
 		return m, tea.Batch(poll(m.pollInterval(), m.hasTmux), m.capture())
+	case tea.BlurMsg:
+		// Leaving the deck while it covers the window would strand you looking
+		// at a preview of somewhere you are no longer going.
+		return m.unzoom(), nil
 	case previewMsg:
 		m.previewPane, m.preview = msg.pane, msg.lines
 		return m, nil

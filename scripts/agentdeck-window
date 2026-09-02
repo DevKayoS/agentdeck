@@ -13,11 +13,10 @@ fi
 
 dir=${1:-$PWD}
 agent_cmd=${2:-${AGENTDECK_AGENT_CMD:-claude}}
-sidebar_width=${AGENTDECK_SIDEBAR_WIDTH:-30}
 name=$(basename "$dir")
 
-tmux new-window -c "$dir" -n "$name"
-# The after-new-window hook may already have added the deck; ensure is a no-op
-# when it did, so the window never ends up with two of them.
-AGENTDECK_SIDEBAR_WIDTH="$sidebar_width" agentdeck-sidebar ensure
-tmux send-keys "$agent_cmd" C-m
+# The after-new-window hook adds the sidebar on its own, and it runs in the
+# background: racing it from here is how a window ends up with two decks. So
+# address the pane we created by id and let the deck arrive whenever it does.
+pane=$(tmux new-window -c "$dir" -n "$name" -P -F '#{pane_id}')
+tmux send-keys -t "$pane" "$agent_cmd" C-m

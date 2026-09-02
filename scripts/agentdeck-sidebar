@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Keeps exactly one agentdeck sidebar in a tmux window.
 #
-# Usage: agentdeck-sidebar [ensure|toggle|kill] [window]
+# Usage: agentdeck-sidebar [ensure|toggle|kill|reload] [window]
 #   ensure  add a sidebar unless the window already has one (idempotent)
 #   toggle  remove the sidebar when there is one, add it otherwise
 #   kill    remove the sidebar, if any
+#   reload  restart every sidebar in the server, picking up a new binary
 #   window  a tmux window target (default: the current window)
 #
 # `ensure` is what the after-new-window hook calls, so every window you open
@@ -24,6 +25,26 @@ if [ -z "$window" ]; then
   window=$(tmux display-message -p '#{window_id}')
 fi
 
+# Only one caller may add a sidebar to a window at a time: the after-new-window
+# hook and a script asking for the same window would otherwise both look, both
+# see nothing, and both split one in.
+lock_dir="${TMPDIR:-/tmp}/agentdeck-sidebar.$(id -u)"
+
+with_lock() {
+  local lock="$lock_dir/${window//[^A-Za-z0-9]/_}"
+  mkdir -p "$lock_dir"
+  local waited=0
+  while ! mkdir "$lock" 2>/dev/null; do
+    waited=$((waited + 1))
+    [ "$waited" -gt 50 ] && break
+    sleep 0.1
+  done
+  trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+  "$@"
+  rmdir "$lock" 2>/dev/null || true
+  trap - EXIT
+}
+
 # Pane ids of the sidebars already in this window, one per line.
 sidebar_panes() {
   # tmux starts the deck through the login shell, so the current command is
@@ -33,6 +54,8 @@ sidebar_panes() {
 }
 
 add_sidebar() {
+  # Re-check under the lock: the window may have gained a deck while waiting.
+  if [ -n "$(sidebar_panes)" ]; then return 0; fi
   local path
   path=$(tmux display-message -p -t "$window" '#{pane_current_path}')
   tmux split-window -hb -l "$width" -t "$window" -c "$path" "agentdeck"
@@ -49,13 +72,24 @@ remove_sidebar() {
 
 case "$action" in
   ensure)
-    if [ -z "$(sidebar_panes)" ]; then add_sidebar; fi
+    if [ -z "$(sidebar_panes)" ]; then with_lock add_sidebar; fi
     ;;
   kill)
     remove_sidebar
     ;;
   toggle)
-    if [ -n "$(sidebar_panes)" ]; then remove_sidebar; else add_sidebar; fi
+    if [ -n "$(sidebar_panes)" ]; then remove_sidebar; else with_lock add_sidebar; fi
+    ;;
+  reload)
+    # A deck keeps running the binary it started with, so windows opened before
+    # an upgrade keep the old behaviour until they are restarted.
+    for w in $(tmux list-windows -a -F '#{window_id}'); do
+      window=$w
+      if [ -n "$(sidebar_panes)" ]; then
+        remove_sidebar
+        with_lock add_sidebar
+      fi
+    done
     ;;
   *)
     echo "agentdeck-sidebar: acao desconhecida: $action" >&2

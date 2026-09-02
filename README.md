@@ -36,7 +36,7 @@ Moving the cursor previews whatever it lands on, beside the list — the pane's
 real screen, captured from tmux with its own colours intact, so you read a
 window without leaving the one you are in. A 30 column sidebar has no room for that, so it zooms over the
 window while you look around and hands it straight back on `Enter`, which is
-what actually takes you there, or on `q`. `AGENTDECK_ZOOM=0` keeps the sidebar
+what actually takes you there, on `q`, or the moment you move to another pane. `AGENTDECK_ZOOM=0` keeps the sidebar
 in its lane, preview and all.
 
 | Marker | Meaning |
@@ -127,6 +127,10 @@ In tmux, with no prefix:
 Every new window gets a deck: the installed tmux config sets an
 `after-new-window` hook that calls `agentdeck-sidebar ensure`, which is a no-op
 when the window already has one. `Alt+s` toggles it off and back on.
+
+A deck keeps running the binary it started with, so after upgrading run
+`agentdeck-sidebar reload` to restart every sidebar in the server. Windows
+opened before the upgrade otherwise keep the old behaviour.
 
 ## Commands
 

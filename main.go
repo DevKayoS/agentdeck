@@ -68,7 +68,9 @@ ambiente:
 
 func runSidebar() error {
 	theme.EnableTrueColor()
-	program := tea.NewProgram(ui.New(), tea.WithAltScreen())
+	// Focus reporting is what lets the deck give a zoomed window back when you
+	// move away from it with a pane key instead of Enter.
+	program := tea.NewProgram(ui.New(), tea.WithAltScreen(), tea.WithReportFocus())
 	_, err := program.Run()
 	return err
 }
