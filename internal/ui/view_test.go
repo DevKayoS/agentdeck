@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +89,7 @@ func TestViewListsAgentsAndMarksCursor(t *testing.T) {
 	m.cursor = 1
 
 	out := m.View()
-	for _, want := range []string{"AGENTES", "IS-2943", "lampzap", "▎", "j/k mover"} {
+	for _, want := range []string{"agentes", "IS-2943", "lampzap", "▌", "mover"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("View() missing %q:\n%s", want, out)
 		}
@@ -99,5 +101,33 @@ func TestViewWithoutAgentsShowsEmptyState(t *testing.T) {
 	m.width = 30
 	if out := m.View(); !strings.Contains(out, "nenhum agente ativo") {
 		t.Errorf("empty View() = %q", out)
+	}
+}
+
+func TestShortenPathUsesTilde(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory in this environment")
+	}
+	if got := shortenPath(home); got != "~" {
+		t.Errorf("shortenPath(home) = %q, want ~", got)
+	}
+	if got := shortenPath(filepath.Join(home, "work", "repo")); got != "~/work/repo" {
+		t.Errorf("shortenPath = %q, want ~/work/repo", got)
+	}
+	if got := shortenPath("/etc/hosts"); got != "/etc/hosts" {
+		t.Errorf("path outside home must not change: %q", got)
+	}
+}
+
+func TestSubtitleShortensHomePaths(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory in this environment")
+	}
+	m := New()
+	agent := state.Agent{Status: state.StatusIdle, Dir: home, UpdatedAt: time.Now().Unix()}
+	if got := m.subtitle(agent, time.Now()); !strings.HasPrefix(got, "~ ·") {
+		t.Errorf("idle subtitle = %q, want it to start with ~", got)
 	}
 }

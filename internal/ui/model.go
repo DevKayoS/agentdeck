@@ -10,13 +10,17 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/DevKayoS/agentdeck/internal/state"
+	"github.com/DevKayoS/agentdeck/internal/theme"
 	"github.com/DevKayoS/agentdeck/internal/tmux"
 )
 
 const (
-	pollInterval    = 400 * time.Millisecond
-	spinnerInterval = 110 * time.Millisecond
-	flashDuration   = 2 * time.Second
+	// The deck polls faster while something is happening and backs off when
+	// every agent is settled, so a wall of idle sidebars stays close to free.
+	activePollInterval = 350 * time.Millisecond
+	idlePollInterval   = 1500 * time.Millisecond
+	spinnerInterval    = 110 * time.Millisecond
+	flashDuration      = 2 * time.Second
 )
 
 type pollMsg struct{ agents []state.Agent }
@@ -26,24 +30,27 @@ type clearFlashMsg struct{}
 
 // Model is the sidebar state.
 type Model struct {
-	agents    []state.Agent
-	cursor    int
-	frame     int
-	width     int
-	height    int
-	flash     string
-	confirmX  bool
-	hasTmux   bool
-	selfPane  string
-	popup     bool
-	newCmd    string
-	quitting  bool
+	agents   []state.Agent
+	cursor   int
+	frame    int
+	width    int
+	height   int
+	flash    string
+	confirmX bool
+	hasTmux  bool
+	selfPane string
+	popup    bool
+	newCmd   string
+	quitting bool
+	spinning bool
+	styles   styles
 }
 
 // New builds a sidebar model. It reads the environment once so the render loop
 // stays free of side effects.
 func New() Model {
 	return Model{
+		styles:   newStyles(theme.Load()),
 		hasTmux:  tmux.Available(),
 		selfPane: tmux.CurrentPane(),
 		popup:    tmux.InPopup(),
@@ -51,13 +58,14 @@ func New() Model {
 	}
 }
 
-// Init starts the poll and spinner tickers.
+// Init starts polling. The spinner only starts once an agent is actually
+// working, so an idle deck costs nothing between polls.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(poll(), spin(), tea.EnterAltScreen)
+	return tea.Batch(poll(activePollInterval), tea.EnterAltScreen)
 }
 
-func poll() tea.Cmd {
-	return tea.Tick(pollInterval, func(time.Time) tea.Msg {
+func poll(interval time.Duration) tea.Cmd {
+	return tea.Tick(interval, func(time.Time) tea.Msg {
 		agents, err := state.Load()
 		if err != nil {
 			return pollMsg{agents: nil}
@@ -81,12 +89,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
 	case spinMsg:
+		// Stop the ticker as soon as nothing is running; poll restarts it.
+		if !m.anyRunning() {
+			m.spinning = false
+			return m, nil
+		}
 		m.frame++
 		return m, spin()
 	case pollMsg:
 		m.agents = msg.agents
 		m.cursor = clamp(m.cursor, 0, len(m.agents)-1)
-		return m, poll()
+		if !m.spinning && m.anyRunning() {
+			m.spinning = true
+			return m, tea.Batch(poll(m.pollInterval()), spin())
+		}
+		return m, poll(m.pollInterval())
 	case flashMsg:
 		m.flash = msg.text
 		return m, clearFlash()
@@ -124,7 +141,7 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "n":
 		return m.spawnNew()
 	case "r":
-		return m, poll()
+		return m, poll(activePollInterval)
 	}
 	return m, nil
 }
@@ -174,6 +191,24 @@ func (m Model) spawnNew() (tea.Model, tea.Cmd) {
 	}
 	go func() { _ = cmd.Wait() }()
 	return m, func() tea.Msg { return flashMsg{text: "abrindo agente novo"} }
+}
+
+// pollInterval backs off once nothing is moving on screen.
+func (m Model) pollInterval() time.Duration {
+	if m.anyRunning() {
+		return activePollInterval
+	}
+	return idlePollInterval
+}
+
+// anyRunning reports whether at least one agent needs an animated marker.
+func (m Model) anyRunning() bool {
+	for _, agent := range m.agents {
+		if agent.Status == state.StatusRunning {
+			return true
+		}
+	}
+	return false
 }
 
 func (m Model) selected() *state.Agent {

@@ -105,3 +105,38 @@ func TestFlashClears(t *testing.T) {
 		t.Error("flash must clear on the timer")
 	}
 }
+
+func TestSpinnerOnlyTicksWhileAnAgentRuns(t *testing.T) {
+	m := modelWithAgents(1)
+	if m.spinning {
+		t.Fatal("a fresh deck must not be spinning")
+	}
+
+	running := []state.Agent{{SessionID: "a", Label: "x", Status: state.StatusRunning, UpdatedAt: time.Now().Unix()}}
+	withRunner, _ := m.Update(pollMsg{agents: running})
+	if !withRunner.(Model).spinning {
+		t.Error("a running agent must start the spinner")
+	}
+
+	idle := []state.Agent{{SessionID: "a", Label: "x", Status: state.StatusDone, UpdatedAt: time.Now().Unix()}}
+	settled, _ := withRunner.(Model).Update(pollMsg{agents: idle})
+	stopped, cmd := settled.(Model).Update(spinMsg{})
+	if stopped.(Model).spinning {
+		t.Error("the spinner must stop once no agent is running")
+	}
+	if cmd != nil {
+		t.Error("a stopped spinner must not schedule another tick")
+	}
+}
+
+func TestPollBacksOffWhenNothingRuns(t *testing.T) {
+	m := modelWithAgents(1)
+	if got := m.pollInterval(); got != idlePollInterval {
+		t.Errorf("idle deck polls every %v, want %v", got, idlePollInterval)
+	}
+
+	m.agents[0].Status = state.StatusRunning
+	if got := m.pollInterval(); got != activePollInterval {
+		t.Errorf("busy deck polls every %v, want %v", got, activePollInterval)
+	}
+}

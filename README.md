@@ -96,7 +96,8 @@ In tmux, with no prefix:
 | `Alt+a` | floating agent picker |
 | `Alt+n` | new agent window (`[sidebar｜claude]`) |
 | `Alt+b` | add a sidebar to the current window |
-| `Alt+h` / `Alt+l` | move between sidebar and agent |
+| `Alt+h` / `Alt+l` | sidebar / agent |
+| `Alt+o` | toggle back to the last pane |
 
 ## Commands
 
@@ -116,6 +117,33 @@ agentdeck list          # current state as JSON
 | `AGENTDECK_SIDEBAR_WIDTH` | `30` | sidebar columns |
 | `AGENTDECK_NOTIFY` | `1` | set to `0` to silence notifications |
 | `AGENTDECK_POPUP` | — | `1` makes the deck exit after focusing |
+| `AGENTDECK_THEME` | `claude` | `claude`, `kanagawa`, `oxocarbon` |
+| `AGENTDECK_TRUECOLOR` | auto | `1` forces 24-bit colour, `0` disables it |
+
+## Themes
+
+| Theme | Looks like |
+| --- | --- |
+| `claude` (default) | the Claude desktop app — warm off-white on a coral accent |
+| `kanagawa` | kanagawa-dragon, to match a LazyVim setup running it |
+| `oxocarbon` | the brighter IBM-derived palette |
+
+```sh
+export AGENTDECK_THEME=kanagawa
+```
+
+The bundled tmux config themes the status bar to match, replacing the default
+green bar. Override anything you like after the `source-file` line.
+
+tmux does not forward `COLORTERM`, which would silently degrade the palette to
+256 colours; the config sets it and the binary detects it.
+
+## Cost
+
+Measured with four sidebars open and no agent working: **6 MB RSS and ~1% of one
+core each**. The deck polls every 350 ms while an agent is working and backs off
+to 1.5 s once everything is settled; the spinner ticker stops entirely when no
+agent is running.
 
 ## Tests
 

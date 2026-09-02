@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/DevKayoS/agentdeck/internal/state"
+	"github.com/DevKayoS/agentdeck/internal/theme"
 	"github.com/DevKayoS/agentdeck/internal/ui"
 )
 
@@ -60,10 +61,13 @@ uso:
 ambiente:
   AGENTDECK_DIR       onde ficam os registros (padrao: XDG data dir)
   AGENTDECK_NEW_CMD   comando disparado pela tecla n
-  AGENTDECK_POPUP=1   fecha o painel depois de focar um agente`)
+  AGENTDECK_POPUP=1   fecha o painel depois de focar um agente
+  AGENTDECK_THEME     claude (padrao), kanagawa, oxocarbon
+  AGENTDECK_TRUECOLOR 1 forca 24-bit, 0 desliga`)
 }
 
 func runSidebar() error {
+	theme.EnableTrueColor()
 	program := tea.NewProgram(ui.New(), tea.WithAltScreen())
 	_, err := program.Run()
 	return err
@@ -87,23 +91,26 @@ func runTmuxStatus() error {
 		fmt.Print("")
 		return nil
 	}
+	palette := theme.Load()
 	segments := make([]string, 0, len(agents))
 	for _, agent := range agents {
-		segments = append(segments, statusSegment(agent))
+		segments = append(segments, statusSegment(agent, palette))
 	}
 	fmt.Print(strings.Join(segments, " "))
 	return nil
 }
 
-func statusSegment(agent state.Agent) string {
-	colour, marker := "colour245", "○"
+// statusSegment renders one agent for the tmux status bar, using the same
+// palette as the sidebar so the two never disagree about what green means.
+func statusSegment(agent state.Agent, palette theme.Palette) string {
+	colour, marker := palette.Idle, "○"
 	switch agent.Status {
 	case state.StatusDone:
-		colour, marker = "colour78", "●"
+		colour, marker = palette.Done, "●"
 	case state.StatusWaiting:
-		colour, marker = "colour221", "●"
+		colour, marker = palette.Waiting, "●"
 	case state.StatusRunning:
-		colour, marker = "colour111", "◍"
+		colour, marker = palette.Running, "◍"
 	}
-	return fmt.Sprintf("#[fg=%s]%s %s#[default]", colour, marker, agent.Label)
+	return fmt.Sprintf("#[fg=%s]%s %s#[fg=default]", colour, marker, agent.Label)
 }

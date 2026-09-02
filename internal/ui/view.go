@@ -2,35 +2,57 @@ package ui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/DevKayoS/agentdeck/internal/state"
+	"github.com/DevKayoS/agentdeck/internal/theme"
 )
 
 // spinnerFrames drives the "agent is working" indicator.
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
-var (
-	colorDone    = lipgloss.Color("#42be65")
-	colorWaiting = lipgloss.Color("#ffe97b")
-	colorRunning = lipgloss.Color("#78a9ff")
-	colorIdle    = lipgloss.Color("#6f6f6f")
-	colorDim     = lipgloss.Color("#525252")
-	colorText    = lipgloss.Color("#f2f4f8")
-	colorAccent  = lipgloss.Color("#be95ff")
+// styles are derived once per palette so rendering stays allocation-light.
+type styles struct {
+	header   lipgloss.Style
+	count    lipgloss.Style
+	rule     lipgloss.Style
+	label    lipgloss.Style
+	selected lipgloss.Style
+	sub      lipgloss.Style
+	bar      lipgloss.Style
+	key      lipgloss.Style
+	help     lipgloss.Style
+	flash    lipgloss.Style
+	empty    lipgloss.Style
+	marker   map[state.Status]lipgloss.Style
+}
 
-	titleStyle    = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
-	countStyle    = lipgloss.NewStyle().Foreground(colorDim)
-	labelStyle    = lipgloss.NewStyle().Foreground(colorText)
-	subStyle      = lipgloss.NewStyle().Foreground(colorDim)
-	selectedLabel = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
-	helpStyle     = lipgloss.NewStyle().Foreground(colorDim)
-	flashStyle    = lipgloss.NewStyle().Foreground(colorWaiting)
-	emptyStyle    = lipgloss.NewStyle().Foreground(colorDim).Italic(true)
-)
+func newStyles(p theme.Palette) styles {
+	return styles{
+		header:   lipgloss.NewStyle().Foreground(p.Muted),
+		count:    lipgloss.NewStyle().Foreground(p.Faint),
+		rule:     lipgloss.NewStyle().Foreground(p.Faint),
+		label:    lipgloss.NewStyle().Foreground(p.Text),
+		selected: lipgloss.NewStyle().Foreground(p.Accent).Bold(true),
+		sub:      lipgloss.NewStyle().Foreground(p.Muted),
+		bar:      lipgloss.NewStyle().Foreground(p.Accent),
+		key:      lipgloss.NewStyle().Foreground(p.Muted).Bold(true),
+		help:     lipgloss.NewStyle().Foreground(p.Faint),
+		flash:    lipgloss.NewStyle().Foreground(p.Waiting),
+		empty:    lipgloss.NewStyle().Foreground(p.Faint),
+		marker: map[state.Status]lipgloss.Style{
+			state.StatusDone:    lipgloss.NewStyle().Foreground(p.Done),
+			state.StatusWaiting: lipgloss.NewStyle().Foreground(p.Waiting),
+			state.StatusRunning: lipgloss.NewStyle().Foreground(p.Running),
+			state.StatusIdle:    lipgloss.NewStyle().Foreground(p.Idle),
+		},
+	}
+}
 
 // View renders the whole sidebar.
 func (m Model) View() string {
@@ -41,6 +63,8 @@ func (m Model) View() string {
 	var b strings.Builder
 
 	b.WriteString(m.header(width))
+	b.WriteString("\n")
+	b.WriteString(m.styles.rule.Render(strings.Repeat("─", width)))
 	b.WriteString("\n\n")
 	b.WriteString(m.list(width))
 	b.WriteString("\n")
@@ -55,9 +79,10 @@ func (m Model) contentWidth() int {
 	return m.width
 }
 
+// header is deliberately quiet: lowercase, muted, with the count on the right.
 func (m Model) header(width int) string {
-	title := titleStyle.Render("AGENTES")
-	count := countStyle.Render(fmt.Sprintf("%d", len(m.agents)))
+	title := m.styles.header.Render("agentes")
+	count := m.styles.count.Render(fmt.Sprintf("%d", len(m.agents)))
 	gap := width - lipgloss.Width(title) - lipgloss.Width(count)
 	if gap < 1 {
 		gap = 1
@@ -67,41 +92,43 @@ func (m Model) header(width int) string {
 
 func (m Model) list(width int) string {
 	if len(m.agents) == 0 {
-		return emptyStyle.Render(truncate("nenhum agente ativo", width)) + "\n"
+		return m.styles.empty.Render(truncate("nenhum agente ativo", width)) + "\n"
 	}
 	now := time.Now()
-	var b strings.Builder
+	rows := make([]string, 0, len(m.agents))
 	for i, agent := range m.agents {
-		b.WriteString(m.row(agent, i == m.cursor, width, now))
-		b.WriteString("\n")
+		rows = append(rows, m.row(agent, i == m.cursor, width, now))
 	}
-	return b.String()
+	// A blank line between agents keeps the column readable at a glance.
+	return strings.Join(rows, "\n\n") + "\n"
 }
 
-// row renders one agent as a two-line block: marker + label, then context.
+// row renders one agent as two lines: marker plus label, then its context.
 func (m Model) row(agent state.Agent, selected bool, width int, now time.Time) string {
-	marker := lipgloss.NewStyle().Foreground(statusColor(agent.Status)).
-		Render(m.marker(agent.Status))
+	marker := m.markerStyle(agent.Status).Render(m.marker(agent.Status))
 
-	bar := "  "
-	nameStyle := labelStyle
+	bar, nameStyle := "  ", m.styles.label
 	if selected {
-		bar = lipgloss.NewStyle().Foreground(colorAccent).Render("▎ ")
-		nameStyle = selectedLabel
+		bar, nameStyle = m.styles.bar.Render("▌ "), m.styles.selected
 	}
 
 	head := bar + marker + " " + nameStyle.Render(truncate(agent.Label, width-5))
-	sub := subStyle.Render(truncate("    "+m.subtitle(agent, now), width))
+	sub := m.styles.sub.Render(truncate("    "+m.subtitle(agent, now), width))
 	return head + "\n" + sub
+}
+
+func (m Model) markerStyle(status state.Status) lipgloss.Style {
+	if style, ok := m.styles.marker[status]; ok {
+		return style
+	}
+	return m.styles.marker[state.StatusIdle]
 }
 
 func (m Model) marker(status state.Status) string {
 	switch status {
 	case state.StatusRunning:
 		return spinnerFrames[m.frame%len(spinnerFrames)]
-	case state.StatusDone:
-		return "●"
-	case state.StatusWaiting:
+	case state.StatusDone, state.StatusWaiting:
 		return "●"
 	default:
 		return "○"
@@ -116,7 +143,7 @@ func (m Model) subtitle(agent state.Agent, now time.Time) string {
 		return "terminou · " + age
 	case state.StatusWaiting:
 		if agent.Message != "" {
-			return truncate(agent.Message, 24)
+			return agent.Message
 		}
 		return "esperando voce · " + age
 	case state.StatusRunning:
@@ -125,42 +152,61 @@ func (m Model) subtitle(agent state.Agent, now time.Time) string {
 		}
 		return "rodando · " + age
 	default:
-		return dirLabel(agent) + " · " + age
+		return contextLabel(agent) + " · " + age
 	}
 }
 
-func dirLabel(agent state.Agent) string {
+func contextLabel(agent state.Agent) string {
 	if agent.Branch != "" {
 		return agent.Branch
 	}
-	return agent.Dir
+	return shortenPath(agent.Dir)
+}
+
+// shortenPath rewrites the home prefix as ~ so long paths still fit.
+func shortenPath(dir string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" || !strings.HasPrefix(dir, home) {
+		return dir
+	}
+	rest := strings.TrimPrefix(dir, home)
+	if rest == "" {
+		return "~"
+	}
+	return filepath.ToSlash(filepath.Join("~", rest))
 }
 
 func (m Model) footer(width int) string {
+	rule := m.styles.rule.Render(strings.Repeat("─", width))
 	if m.confirmX {
-		return flashStyle.Render(truncate("matar agente? y/n", width))
+		return rule + "\n" + m.styles.flash.Render(truncate("matar agente? y/n", width))
 	}
 	if m.flash != "" {
-		return flashStyle.Render(truncate(m.flash, width))
+		return rule + "\n" + m.styles.flash.Render(truncate(m.flash, width))
 	}
-	lines := []string{"j/k mover · ⏎ focar", "n novo · x matar · q sair"}
-	for i, line := range lines {
-		lines[i] = helpStyle.Render(truncate(line, width))
-	}
-	return strings.Join(lines, "\n")
+	return rule + "\n" + m.hints(width)
 }
 
-func statusColor(status state.Status) lipgloss.Color {
-	switch status {
-	case state.StatusDone:
-		return colorDone
-	case state.StatusWaiting:
-		return colorWaiting
-	case state.StatusRunning:
-		return colorRunning
-	default:
-		return colorIdle
+// hints renders the key legend with the keys themselves picked out.
+func (m Model) hints(width int) string {
+	pairs := [][2]string{{"j/k", "mover"}, {"⏎", "focar"}, {"n", "novo"}, {"x", "matar"}, {"q", "sair"}}
+	rendered := make([]string, 0, len(pairs))
+	for _, pair := range pairs {
+		rendered = append(rendered, m.styles.key.Render(pair[0])+m.styles.help.Render(" "+pair[1]))
 	}
+
+	var lines []string
+	for i := 0; i < len(rendered); i += 2 {
+		end := i + 2
+		if end > len(rendered) {
+			end = len(rendered)
+		}
+		lines = append(lines, strings.Join(rendered[i:end], m.styles.help.Render("  ")))
+	}
+	if width < 20 {
+		return strings.Join(rendered, "\n")
+	}
+	return strings.Join(lines, "\n")
 }
 
 func humanizeAge(d time.Duration) string {
