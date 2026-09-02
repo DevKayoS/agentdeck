@@ -145,7 +145,7 @@ agentdeck list          # current state as JSON
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AGENTDECK_DIR` | XDG data dir | where records live |
-| `AGENTDECK_NEW_CMD` | — | command bound to `n`, e.g. `tmux new-window -c "$PWD"` |
+| `AGENTDECK_NEW_CMD` | `tmux new-window -c "$PWD"` | command bound to `n`, set by the tmux config |
 | `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window` launches |
 | `AGENTDECK_SIDEBAR_WIDTH` | `30` | sidebar columns |
 | `AGENTDECK_NOTIFY` | `1` | set to `0` to silence notifications |
