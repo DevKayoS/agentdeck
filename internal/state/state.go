@@ -38,6 +38,8 @@ type Tmux struct {
 type Agent struct {
 	SessionID string `json:"session_id"`
 	Label     string `json:"label"`
+	// Title is the conversation title Claude Code generated, when it has one.
+	Title     string `json:"title,omitempty"`
 	Dir       string `json:"dir"`
 	Branch    string `json:"branch,omitempty"`
 	Status    Status `json:"status"`

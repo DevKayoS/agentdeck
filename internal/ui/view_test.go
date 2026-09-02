@@ -131,3 +131,28 @@ func TestSubtitleShortensHomePaths(t *testing.T) {
 		t.Errorf("idle subtitle = %q, want it to start with ~", got)
 	}
 }
+
+func TestCurrentAgentIsTaggedInTheRow(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{
+		{SessionID: "a", Label: "deploy", Status: state.StatusIdle, Dir: "/tmp/deploy", UpdatedAt: time.Now().Unix()},
+		{SessionID: "b", Label: "sidebar", Status: state.StatusIdle, Dir: "/tmp/sidebar", UpdatedAt: time.Now().Unix()},
+	}
+	m.current = 1
+
+	out := m.View()
+	if strings.Count(out, currentTag) != 1 {
+		t.Errorf("want exactly one %q tag, got:\n%s", currentTag, out)
+	}
+	lines := strings.Split(out, "\n")
+	var tagged int
+	for i, line := range lines {
+		if strings.Contains(line, currentTag) {
+			tagged = i
+		}
+	}
+	if !strings.Contains(lines[tagged-1], "sidebar") {
+		t.Errorf("the tag landed on the wrong agent:\n%s", out)
+	}
+}

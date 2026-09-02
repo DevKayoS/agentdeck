@@ -16,6 +16,10 @@ import (
 // spinnerFrames drives the "agent is working" indicator.
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
+// currentTag marks the agent sharing a tmux window with the sidebar, so the
+// deck answers "which one am I in?" without the user having to guess.
+const currentTag = "aqui"
+
 // styles are derived once per palette so rendering stays allocation-light.
 type styles struct {
 	header   lipgloss.Style
@@ -24,6 +28,7 @@ type styles struct {
 	label    lipgloss.Style
 	selected lipgloss.Style
 	sub      lipgloss.Style
+	tag      lipgloss.Style
 	bar      lipgloss.Style
 	key      lipgloss.Style
 	help     lipgloss.Style
@@ -40,6 +45,7 @@ func newStyles(p theme.Palette) styles {
 		label:    lipgloss.NewStyle().Foreground(p.Text),
 		selected: lipgloss.NewStyle().Foreground(p.Accent).Bold(true),
 		sub:      lipgloss.NewStyle().Foreground(p.Muted),
+		tag:      lipgloss.NewStyle().Foreground(p.Accent),
 		bar:      lipgloss.NewStyle().Foreground(p.Accent),
 		key:      lipgloss.NewStyle().Foreground(p.Muted).Bold(true),
 		help:     lipgloss.NewStyle().Foreground(p.Faint),
@@ -97,14 +103,15 @@ func (m Model) list(width int) string {
 	now := time.Now()
 	rows := make([]string, 0, len(m.agents))
 	for i, agent := range m.agents {
-		rows = append(rows, m.row(agent, i == m.cursor, width, now))
+		rows = append(rows, m.row(agent, i == m.cursor, i == m.current, width, now))
 	}
 	// A blank line between agents keeps the column readable at a glance.
 	return strings.Join(rows, "\n\n") + "\n"
 }
 
-// row renders one agent as two lines: marker plus label, then its context.
-func (m Model) row(agent state.Agent, selected bool, width int, now time.Time) string {
+// row renders one agent as two lines: marker plus label, then its context. The
+// agent in this tmux window carries a tag on the second line.
+func (m Model) row(agent state.Agent, selected, current bool, width int, now time.Time) string {
 	marker := m.markerStyle(agent.Status).Render(m.marker(agent.Status))
 
 	bar, nameStyle := "  ", m.styles.label
@@ -113,8 +120,22 @@ func (m Model) row(agent state.Agent, selected bool, width int, now time.Time) s
 	}
 
 	head := bar + marker + " " + nameStyle.Render(truncate(agent.Label, width-5))
-	sub := m.styles.sub.Render(truncate("    "+m.subtitle(agent, now), width))
-	return head + "\n" + sub
+	return head + "\n" + m.subLine(agent, current, width, now)
+}
+
+// subLine is the context line, with the "aqui" tag pushed to the right margin
+// when this is the agent sharing our window.
+func (m Model) subLine(agent state.Agent, current bool, width int, now time.Time) string {
+	if !current {
+		return m.styles.sub.Render(truncate("    "+m.subtitle(agent, now), width))
+	}
+	tag := m.styles.tag.Render(currentTag)
+	body := truncate("    "+m.subtitle(agent, now), width-len(currentTag)-1)
+	gap := width - lipgloss.Width(body) - len(currentTag)
+	if gap < 1 {
+		gap = 1
+	}
+	return m.styles.sub.Render(body) + strings.Repeat(" ", gap) + tag
 }
 
 func (m Model) markerStyle(status state.Status) lipgloss.Style {

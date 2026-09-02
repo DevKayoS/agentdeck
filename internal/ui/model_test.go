@@ -140,3 +140,52 @@ func TestPollBacksOffWhenNothingRuns(t *testing.T) {
 		t.Errorf("busy deck polls every %v, want %v", got, activePollInterval)
 	}
 }
+
+func TestPollMarksTheAgentSharingOurWindow(t *testing.T) {
+	m := modelWithAgents(3)
+	m.selfPane = "%1"
+	m.agents[0].Tmux.Pane = "%9"
+	m.agents[1].Tmux.Pane = "%2"
+	m.agents[2].Tmux.Pane = ""
+
+	updated, _ := m.Update(pollMsg{
+		agents:  m.agents,
+		windows: map[string]string{"%1": "@4", "%2": "@4", "%9": "@7"},
+	})
+	got := updated.(Model)
+
+	if got.current != 1 {
+		t.Errorf("current = %d, want the agent in window @4 (1)", got.current)
+	}
+	if got.cursor != 1 {
+		t.Errorf("cursor = %d, want it to open on the current agent", got.cursor)
+	}
+}
+
+func TestCursorStopsFollowingTheCurrentAgentOnceMoved(t *testing.T) {
+	m := modelWithAgents(2)
+	m.selfPane = "%1"
+	m.agents[1].Tmux.Pane = "%2"
+	windows := map[string]string{"%1": "@4", "%2": "@4"}
+
+	updated, _ := m.Update(pollMsg{agents: m.agents, windows: windows})
+	m = press(updated.(Model), "k")
+	if m.cursor != 0 {
+		t.Fatalf("cursor = %d after k, want 0", m.cursor)
+	}
+
+	updated, _ = m.Update(pollMsg{agents: m.agents, windows: windows})
+	if got := updated.(Model).cursor; got != 0 {
+		t.Errorf("cursor = %d, want the manual move to stick", got)
+	}
+}
+
+func TestCurrentIsUnsetWithoutATmuxWindow(t *testing.T) {
+	m := modelWithAgents(2)
+	m.selfPane = ""
+
+	updated, _ := m.Update(pollMsg{agents: m.agents, windows: nil})
+	if got := updated.(Model).current; got != -1 {
+		t.Errorf("current = %d, want -1", got)
+	}
+}

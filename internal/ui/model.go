@@ -23,7 +23,10 @@ const (
 	flashDuration      = 2 * time.Second
 )
 
-type pollMsg struct{ agents []state.Agent }
+type pollMsg struct {
+	agents  []state.Agent
+	windows map[string]string
+}
 type spinMsg struct{}
 type flashMsg struct{ text string }
 type clearFlashMsg struct{}
@@ -39,17 +42,23 @@ type Model struct {
 	confirmX bool
 	hasTmux  bool
 	selfPane string
-	popup    bool
-	newCmd   string
-	quitting bool
-	spinning bool
-	styles   styles
+	// current is the agent sharing a tmux window with the sidebar, or -1.
+	current int
+	// cursorPinned records that the user moved the cursor themselves, so the
+	// deck stops dragging it back to the current agent on every poll.
+	cursorPinned bool
+	popup        bool
+	newCmd       string
+	quitting     bool
+	spinning     bool
+	styles       styles
 }
 
 // New builds a sidebar model. It reads the environment once so the render loop
 // stays free of side effects.
 func New() Model {
 	return Model{
+		current:  -1,
 		styles:   newStyles(theme.Load()),
 		hasTmux:  tmux.Available(),
 		selfPane: tmux.CurrentPane(),
@@ -70,7 +79,7 @@ func poll(interval time.Duration) tea.Cmd {
 		if err != nil {
 			return pollMsg{agents: nil}
 		}
-		return pollMsg{agents: agents}
+		return pollMsg{agents: agents, windows: tmux.PaneWindows()}
 	})
 }
 
@@ -98,6 +107,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, spin()
 	case pollMsg:
 		m.agents = msg.agents
+		m.current = currentIndex(m.agents, msg.windows, m.selfPane)
+		if !m.cursorPinned && m.current >= 0 {
+			m.cursor = m.current
+		}
 		m.cursor = clamp(m.cursor, 0, len(m.agents)-1)
 		if !m.spinning && m.anyRunning() {
 			m.spinning = true
@@ -125,13 +138,13 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.quitting = true
 		return m, tea.Quit
 	case "j", "down", "ctrl+n":
-		m.cursor = clamp(m.cursor+1, 0, len(m.agents)-1)
+		m.cursor, m.cursorPinned = clamp(m.cursor+1, 0, len(m.agents)-1), true
 	case "k", "up", "ctrl+p":
-		m.cursor = clamp(m.cursor-1, 0, len(m.agents)-1)
+		m.cursor, m.cursorPinned = clamp(m.cursor-1, 0, len(m.agents)-1), true
 	case "g", "home":
-		m.cursor = 0
+		m.cursor, m.cursorPinned = 0, true
 	case "G", "end":
-		m.cursor = clamp(len(m.agents)-1, 0, len(m.agents)-1)
+		m.cursor, m.cursorPinned = clamp(len(m.agents)-1, 0, len(m.agents)-1), true
 	case "enter", "l", "right", " ":
 		return m.focusSelected()
 	case "x", "d":
@@ -229,4 +242,26 @@ func clamp(v, lo, hi int) int {
 		return hi
 	}
 	return v
+}
+
+// currentIndex finds the agent whose pane shares a tmux window with selfPane,
+// which is the agent the user is actually looking at. It returns -1 when the
+// deck is outside tmux, or when no agent lives in this window.
+func currentIndex(agents []state.Agent, windows map[string]string, selfPane string) int {
+	if selfPane == "" || len(windows) == 0 {
+		return -1
+	}
+	window, ok := windows[selfPane]
+	if !ok || window == "" {
+		return -1
+	}
+	for i, agent := range agents {
+		if agent.Tmux.Pane == "" || agent.Tmux.Pane == selfPane {
+			continue
+		}
+		if windows[agent.Tmux.Pane] == window {
+			return i
+		}
+	}
+	return -1
 }

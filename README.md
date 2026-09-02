@@ -18,6 +18,11 @@ finished, which one is waiting on you, and which one is still working.
 └──────────────┴──────────────────────────────────┘
 ```
 
+Each agent is named after its Claude Code conversation title, falling back to
+the folder it runs in while the conversation has no title yet. The agent
+sharing a tmux window with the sidebar is tagged `aqui`, and the deck opens
+with the cursor already on it.
+
 | Marker | Meaning |
 | --- | --- |
 | `●` green | the agent finished its turn |
@@ -40,7 +45,9 @@ Claude Code hook  ->  ~/.local/share/agentdeck/agents/<session>.json  ->  sideba
 ```
 
 Each record carries the session's `$TMUX_PANE`, which is what lets the sidebar
-jump focus to the right pane.
+jump focus to the right pane — and, by comparing tmux windows, mark the agent
+you are currently sitting in. The record also carries the conversation title,
+read from the session transcript the hook is handed.
 
 ## Install
 
@@ -112,7 +119,7 @@ agentdeck list          # current state as JSON
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AGENTDECK_DIR` | XDG data dir | where records live |
-| `AGENTDECK_NEW_CMD` | — | command bound to `n` |
+| `AGENTDECK_NEW_CMD` | — | command bound to `n`, e.g. `tmux new-window -c "$PWD"` |
 | `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window` launches |
 | `AGENTDECK_SIDEBAR_WIDTH` | `30` | sidebar columns |
 | `AGENTDECK_NOTIFY` | `1` | set to `0` to silence notifications |

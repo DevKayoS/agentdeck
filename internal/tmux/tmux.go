@@ -64,6 +64,25 @@ func CurrentPane() string {
 	return strings.TrimSpace(os.Getenv("TMUX_PANE"))
 }
 
+// PaneWindows maps every pane in the server to the window holding it, so the
+// deck can tell which agent shares a window with the sidebar. A tmux that is
+// not running yields an empty map rather than an error: the deck still renders,
+// it just cannot point at a current agent.
+func PaneWindows() map[string]string {
+	out, err := exec.Command("tmux", "list-panes", "-a", "-F", "#{pane_id} #{window_id}").Output()
+	if err != nil {
+		return nil
+	}
+	windows := make(map[string]string)
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 {
+			windows[fields[0]] = fields[1]
+		}
+	}
+	return windows
+}
+
 // InPopup reports whether we are running inside `tmux display-popup`, where
 // the deck should close itself after focusing an agent.
 func InPopup() bool {

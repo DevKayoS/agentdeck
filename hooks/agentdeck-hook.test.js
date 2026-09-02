@@ -97,3 +97,51 @@ test('the label falls back to the folder on main', () => {
   runHook('SessionStart', { session_id: 's5', cwd: os.homedir() }, { AGENTDECK_DIR: dir });
   assert.equal(record(dir, 's5').label, path.basename(os.homedir()));
 });
+
+/** Writes a transcript whose last ai-title entry is `title`. */
+function transcript(dir, title, padding = 0) {
+  const file = path.join(dir, 'transcript.jsonl');
+  const lines = [JSON.stringify({ type: 'user', message: { role: 'user', content: 'oi' } })];
+  if (title) lines.push(JSON.stringify({ type: 'ai-title', aiTitle: title, sessionId: 's' }));
+  for (let i = 0; i < padding; i += 1) {
+    lines.push(JSON.stringify({ type: 'assistant', filler: 'x'.repeat(1024) }));
+  }
+  fs.writeFileSync(file, lines.join('\n') + '\n');
+  return file;
+}
+
+test('the label uses the conversation title when the transcript has one', () => {
+  const dir = freshDir();
+  const file = transcript(dir, 'Deploy SSH connection error');
+  runHook('SessionStart', { session_id: 't1', cwd: os.homedir(), transcript_path: file }, { AGENTDECK_DIR: dir });
+  assert.equal(record(dir, 't1').label, 'Deploy SSH connection error');
+});
+
+test('a later title replaces the folder label', () => {
+  const dir = freshDir();
+  const env = { AGENTDECK_DIR: dir };
+  runHook('SessionStart', { session_id: 't2', cwd: os.homedir() }, env);
+  assert.equal(record(dir, 't2').label, path.basename(os.homedir()));
+
+  const file = transcript(dir, 'Titulo que chegou depois');
+  runHook('UserPromptSubmit', { session_id: 't2', cwd: os.homedir(), transcript_path: file }, env);
+  assert.equal(record(dir, 't2').label, 'Titulo que chegou depois');
+});
+
+test('the title is found even when the transcript grew past the tail window', () => {
+  const dir = freshDir();
+  const file = transcript(dir, 'Titulo la no comeco', 400);
+  runHook('SessionStart', { session_id: 't3', cwd: os.homedir(), transcript_path: file }, { AGENTDECK_DIR: dir });
+  assert.equal(record(dir, 't3').label, 'Titulo la no comeco');
+});
+
+test('a missing or titleless transcript keeps the folder label', () => {
+  const dir = freshDir();
+  const env = { AGENTDECK_DIR: dir };
+  runHook('SessionStart', { session_id: 't4', cwd: os.homedir(), transcript_path: path.join(dir, 'nope.jsonl') }, env);
+  assert.equal(record(dir, 't4').label, path.basename(os.homedir()));
+
+  const file = transcript(dir, '');
+  runHook('SessionStart', { session_id: 't5', cwd: os.homedir(), transcript_path: file }, env);
+  assert.equal(record(dir, 't5').label, path.basename(os.homedir()));
+});

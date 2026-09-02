@@ -61,11 +61,63 @@ function gitBranch(dir) {
   }
 }
 
-/** A short human label: the branch when it looks like a ticket, else the folder. */
-function buildLabel(dir, branch) {
-  const folder = path.basename(dir || '') || 'agente';
-  if (!branch || branch === 'HEAD' || branch === 'main' || branch === 'master') return folder;
-  return branch.length > 24 ? branch.slice(0, 24) : branch;
+/**
+ * How much of the tail of a transcript to scan for the conversation title, and
+ * how large a transcript may get before a full scan stops being worth it. The
+ * title line is appended whenever Claude Code renames the conversation, so the
+ * tail wins on any session that has been titled recently.
+ */
+const TITLE_TAIL_BYTES = 256 * 1024;
+const TITLE_FULL_SCAN_MAX = 4 * 1024 * 1024;
+const LABEL_MAX = 48;
+
+/** Reads the last `bytes` of a file, or the whole file when it is smaller. */
+function readTail(file, bytes) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - bytes);
+    const buffer = Buffer.alloc(size - start);
+    fs.readSync(fd, buffer, 0, buffer.length, start);
+    return { text: buffer.toString('utf8'), size };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The last aiTitle recorded in a chunk of transcript, or empty. */
+function lastTitle(text) {
+  const matches = text.match(/"aiTitle":\s*"(?:[^"\\]|\\.)*"/g);
+  if (!matches) return '';
+  try {
+    return String(JSON.parse(`{${matches[matches.length - 1]}}`).aiTitle || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The conversation title Claude Code generated for this session, read from its
+ * transcript. Scans the tail first and only falls back to the whole file while
+ * the transcript is small enough for that to stay cheap.
+ */
+function transcriptTitle(transcriptPath) {
+  if (!transcriptPath) return '';
+  try {
+    const tail = readTail(transcriptPath, TITLE_TAIL_BYTES);
+    const found = lastTitle(tail.text);
+    if (found) return found;
+    if (tail.size <= TITLE_TAIL_BYTES || tail.size > TITLE_FULL_SCAN_MAX) return '';
+    return lastTitle(fs.readFileSync(transcriptPath, 'utf8'));
+  } catch {
+    return '';
+  }
+}
+
+/** A short human label: the conversation title when there is one, else the folder. */
+function buildLabel(dir, title) {
+  const name = (title || '').trim() || path.basename(dir || '') || 'agente';
+  return name.length > LABEL_MAX ? name.slice(0, LABEL_MAX) : name;
 }
 
 /**
@@ -149,13 +201,18 @@ function main() {
   const dir = payload.cwd || previous.dir || process.cwd();
   const dirChanged = dir !== previous.dir;
   const branch = dirChanged || !previous.branch ? gitBranch(dir) : previous.branch;
+  // A titled conversation keeps its title; only an untitled one keeps looking,
+  // so a long session costs one transcript read instead of one per tool call.
+  const kept = dirChanged ? '' : previous.title || '';
+  const title = kept || transcriptTitle(payload.transcript_path);
   const now = Math.floor(Date.now() / 1000);
 
   const record = {
     session_id: sessionID,
-    label: previous.label && !dirChanged ? previous.label : buildLabel(dir, branch),
+    label: buildLabel(dir, title),
     dir,
     branch,
+    title,
     status: STATUS_BY_EVENT[event] || previous.status || 'idle',
     tool: event === 'PreToolUse' ? payload.tool_name || '' : '',
     message: event === 'Notification' ? payload.message || '' : '',
