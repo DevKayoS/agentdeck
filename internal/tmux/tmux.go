@@ -126,6 +126,9 @@ type Pane struct {
 	// reports "fish" as its current command.
 	Start string
 	Path  string
+	// PID is the process tmux started in the pane, which is the root of the
+	// tree the deck searches when it wants to know what is actually running.
+	PID int
 }
 
 // IsSidebar reports whether a pane is running the deck itself.
@@ -136,7 +139,7 @@ func (p Pane) IsSidebar() bool {
 // paneFormat is tab separated because a pane path may contain spaces.
 const paneFormat = "#{pane_id}\t#{window_id}\t#{session_name}\t#{window_index}\t" +
 	"#{window_name}\t#{pane_active}\t#{pane_current_command}\t#{pane_start_command}\t" +
-	"#{pane_current_path}"
+	"#{pane_current_path}\t#{pane_pid}"
 
 // Panes lists every pane in the server. A tmux that is not running yields no
 // panes rather than an error: the deck still renders, it just cannot say which
@@ -158,13 +161,15 @@ func Panes() []Pane {
 
 func parsePane(line string) (Pane, bool) {
 	fields := strings.Split(line, "\t")
-	if len(fields) != 9 {
+	if len(fields) != 10 {
 		return Pane{}, false
 	}
 	index, err := strconv.Atoi(fields[3])
 	if err != nil {
 		return Pane{}, false
 	}
+	// A pane with no readable pid is still a pane worth listing.
+	pid, _ := strconv.Atoi(fields[9])
 	return Pane{
 		ID:      fields[0],
 		Window:  fields[1],
@@ -175,6 +180,7 @@ func parsePane(line string) (Pane, bool) {
 		Command: fields[6],
 		Start:   fields[7],
 		Path:    fields[8],
+		PID:     pid,
 	}, true
 }
 

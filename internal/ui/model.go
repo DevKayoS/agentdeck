@@ -11,10 +11,14 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/DevKayoS/agentdeck/internal/sshhost"
 	"github.com/DevKayoS/agentdeck/internal/state"
 	"github.com/DevKayoS/agentdeck/internal/theme"
 	"github.com/DevKayoS/agentdeck/internal/tmux"
 )
+
+// sshCommand is the pane command that means "this window is somewhere else".
+const sshCommand = "ssh"
 
 const (
 	// The deck polls faster while something is happening and backs off when
@@ -414,19 +418,31 @@ func working(pane tmux.Pane) bool {
 	return pane.Command != "" && !shells[pane.Command]
 }
 
-// terminal describes a window with no agent in it. The label falls through the
-// most specific name available: the program running there, then a window name
-// the user actually chose, then the folder.
-func terminal(pane tmux.Pane) state.Agent {
-	label := pane.Name
-	if working(pane) {
-		label = pane.Command
-	} else if label == "" || label == pane.Command || label == filepath.Base(pane.Path) {
-		label = filepath.Base(pane.Path)
+// terminalLabel picks the name for a window with no agent in it. An ssh is
+// worth naming by where it went rather than by the command that took it there,
+// since "ssh" is the same word in every window and the host is the thing the
+// user is actually looking for. Otherwise the label falls through the most
+// specific name available: the program running there, then a window name the
+// user actually chose, then the folder.
+func terminalLabel(pane tmux.Pane, host string) string {
+	if !working(pane) {
+		if pane.Name != "" && pane.Name != pane.Command && pane.Name != filepath.Base(pane.Path) {
+			return pane.Name
+		}
+		return filepath.Base(pane.Path)
 	}
+	if pane.Command == sshCommand && host != "" {
+		return host
+	}
+	return pane.Command
+}
+
+// terminal describes a window with no agent in it, so the deck lists every
+// place you can land in and not only the ones running Claude Code.
+func terminal(pane tmux.Pane) state.Agent {
 	return state.Agent{
 		SessionID: "tmux:" + pane.ID,
-		Label:     label,
+		Label:     terminalLabel(pane, sshhost.For(pane.PID)),
 		Dir:       pane.Path,
 		Status:    state.StatusTerminal,
 		Tool:      pane.Command,

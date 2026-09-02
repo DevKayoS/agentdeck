@@ -346,3 +346,32 @@ func TestLiveKeepsEverythingWhenTmuxSaysNothing(t *testing.T) {
 		t.Fatalf("an unreachable tmux must not empty the deck, got %+v", got)
 	}
 }
+
+func TestTerminalLabelNamesTheSSHHost(t *testing.T) {
+	pane := tmux.Pane{ID: "%9", Command: "ssh", Name: "ssh", Path: "/home/kayo"}
+	if got := terminalLabel(pane, "prod-services"); got != "prod-services" {
+		t.Errorf("got %q, want the host prod-services", got)
+	}
+}
+
+func TestTerminalLabelFallsBackToSSHWhenTheHostIsUnknown(t *testing.T) {
+	pane := tmux.Pane{ID: "%9", Command: "ssh", Name: "ssh", Path: "/home/kayo"}
+	if got := terminalLabel(pane, ""); got != "ssh" {
+		t.Errorf("got %q, want ssh", got)
+	}
+}
+
+func TestTerminalLabelIgnoresAHostWhenNothingIsRunning(t *testing.T) {
+	// A shell prompt is named by its folder; a stale host must not hijack it.
+	pane := tmux.Pane{ID: "%9", Command: "fish", Name: "fish", Path: "/home/kayo/torre"}
+	if got := terminalLabel(pane, "prod-services"); got != "torre" {
+		t.Errorf("got %q, want torre", got)
+	}
+}
+
+func TestTerminalLabelKeepsNamingOtherPrograms(t *testing.T) {
+	pane := tmux.Pane{ID: "%9", Command: "torre", Name: "fish", Path: "/home/kayo/torre"}
+	if got := terminalLabel(pane, ""); got != "torre" {
+		t.Errorf("got %q, want torre", got)
+	}
+}
