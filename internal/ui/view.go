@@ -23,6 +23,14 @@ const currentTag = "aqui"
 // terminalMarker stands for a tmux window with no agent in it.
 const terminalMarker = "▫"
 
+// currentBar marks where you actually are; cursorGlyph only points at what the
+// keys will act on. Keeping them different shapes stops the deck from claiming
+// you are sitting in whatever row you last scrolled to.
+const (
+	currentBar  = "▌"
+	cursorGlyph = "›"
+)
+
 // shells run in most windows, so naming one says nothing the path does not.
 var shells = map[string]bool{"bash": true, "fish": true, "sh": true, "zsh": true}
 
@@ -35,6 +43,8 @@ type styles struct {
 	selected lipgloss.Style
 	sub      lipgloss.Style
 	tag      lipgloss.Style
+	cursor   lipgloss.Style
+	pointed  lipgloss.Style
 	bar      lipgloss.Style
 	key      lipgloss.Style
 	help     lipgloss.Style
@@ -52,6 +62,8 @@ func newStyles(p theme.Palette) styles {
 		selected: lipgloss.NewStyle().Foreground(p.Accent).Bold(true),
 		sub:      lipgloss.NewStyle().Foreground(p.Muted),
 		tag:      lipgloss.NewStyle().Foreground(p.Accent),
+		cursor:   lipgloss.NewStyle().Foreground(p.Text).Bold(true),
+		pointed:  lipgloss.NewStyle().Foreground(p.Text).Bold(true),
 		bar:      lipgloss.NewStyle().Foreground(p.Accent),
 		key:      lipgloss.NewStyle().Foreground(p.Muted).Bold(true),
 		help:     lipgloss.NewStyle().Foreground(p.Faint),
@@ -67,14 +79,34 @@ func newStyles(p theme.Palette) styles {
 	}
 }
 
-// View renders the whole sidebar.
+// listWidth is how many columns the agent column keeps once there is a preview
+// beside it, and previewMinWidth is the point where a preview earns its place.
+const (
+	listWidth       = 30
+	previewMinWidth = 64
+)
+
+// View renders the deck: the agent column, plus a preview of the pane under
+// the cursor whenever there is room for one.
 func (m Model) View() string {
 	if m.quitting {
 		return ""
 	}
-	width := m.contentWidth()
-	var b strings.Builder
+	column := m.column(m.contentWidth())
+	if !m.previewing() {
+		return column
+	}
+	return lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		lipgloss.NewStyle().Width(listWidth).Render(column),
+		m.styles.rule.Render(" │ "),
+		strings.Join(m.previewPanel(m.width-listWidth-3), "\n"),
+	)
+}
 
+// column is the agent list itself, the whole deck when there is no preview.
+func (m Model) column(width int) string {
+	var b strings.Builder
 	b.WriteString(m.header(width))
 	b.WriteString("\n")
 	b.WriteString(m.styles.rule.Render(strings.Repeat("─", width)))
@@ -85,9 +117,67 @@ func (m Model) View() string {
 	return b.String()
 }
 
+// previewing reports whether the deck is wide enough to show a pane beside the
+// list rather than only the list.
+func (m Model) previewing() bool {
+	return m.width >= previewMinWidth
+}
+
+// previewPanel is the captured pane under the cursor, titled with what it is.
+func (m Model) previewPanel(width int) []string {
+	if width < 8 {
+		return nil
+	}
+	agent := m.selected()
+	if agent == nil {
+		return []string{m.styles.empty.Render(truncate("nada pra ver", width))}
+	}
+	head := []string{
+		m.styles.header.Render(truncate(agent.Label, width)),
+		m.styles.rule.Render(strings.Repeat("─", width)),
+		"",
+	}
+
+	body := fitPreview(m.preview, width, m.previewHeight())
+	if len(body) == 0 {
+		return append(head, m.styles.empty.Render(truncate("sem preview desse pane", width)))
+	}
+	for _, line := range body {
+		head = append(head, m.styles.sub.Render(line))
+	}
+	return head
+}
+
+// previewHeight leaves room for the preview's own title and rule.
+func (m Model) previewHeight() int {
+	if m.height <= 4 {
+		return 1
+	}
+	return m.height - 3
+}
+
+// fitPreview trims a captured pane to the space available: trailing blank
+// lines go first, since a mostly idle pane is mostly blank, then the oldest
+// lines, then anything past the right edge.
+func fitPreview(lines []string, width, height int) []string {
+	end := len(lines)
+	for end > 0 && strings.TrimSpace(lines[end-1]) == "" {
+		end--
+	}
+	start := end - height
+	if start < 0 {
+		start = 0
+	}
+	fitted := make([]string, 0, end-start)
+	for _, line := range lines[start:end] {
+		fitted = append(fitted, truncate(strings.TrimRight(line, " "), width))
+	}
+	return fitted
+}
+
 func (m Model) contentWidth() int {
-	if m.width <= 0 {
-		return 30
+	if m.width <= 0 || m.previewing() {
+		return listWidth
 	}
 	return m.width
 }
@@ -103,17 +193,51 @@ func (m Model) header(width int) string {
 	return title + strings.Repeat(" ", gap) + count
 }
 
+// rowLines is how many lines one agent costs: its two lines plus the blank one
+// that separates it from the next.
+const rowLines = 3
+
 func (m Model) list(width int) string {
 	if len(m.agents) == 0 {
 		return m.styles.empty.Render(truncate("nenhum agente ativo", width)) + "\n"
 	}
 	now := time.Now()
-	rows := make([]string, 0, len(m.agents))
-	for i, agent := range m.agents {
-		rows = append(rows, m.row(agent, i == m.cursor, i == m.current, width, now))
+	first, last := m.window()
+	rows := make([]string, 0, last-first)
+	for i := first; i < last; i++ {
+		rows = append(rows, m.row(m.agents[i], i == m.cursor, i == m.current, width, now))
 	}
 	// A blank line between agents keeps the column readable at a glance.
 	return strings.Join(rows, "\n\n") + "\n"
+}
+
+// window is the slice of agents that fits on screen, scrolled so the cursor is
+// always inside it. A deck with more windows than rows is the normal case once
+// plain terminals are listed, so the list has to move rather than overflow.
+func (m Model) window() (first, last int) {
+	fit := m.rowsThatFit()
+	if len(m.agents) <= fit {
+		return 0, len(m.agents)
+	}
+	first = m.cursor - fit/2
+	if first < 0 {
+		first = 0
+	}
+	if first+fit > len(m.agents) {
+		first = len(m.agents) - fit
+	}
+	return first, first + fit
+}
+
+// rowsThatFit is how many agents the list can show between the header and the
+// footer. The deck renders 3n+chrome lines for n agents, so this inverts that.
+func (m Model) rowsThatFit() int {
+	const chrome = 6 // header, its rule, two blank lines, the footer rule and hints
+	fit := (m.height - chrome) / rowLines
+	if fit < 1 {
+		return 1
+	}
+	return fit
 }
 
 // row renders one agent as two lines: marker plus label, then its context. The
@@ -121,13 +245,30 @@ func (m Model) list(width int) string {
 func (m Model) row(agent state.Agent, selected, current bool, width int, now time.Time) string {
 	marker := m.markerStyle(agent.Status).Render(m.marker(agent.Status))
 
-	bar, nameStyle := "  ", m.styles.label
-	if selected {
-		bar, nameStyle = m.styles.bar.Render("▌ "), m.styles.selected
+	bar, nameStyle := m.rowPrefix(selected, current), m.styles.label
+	switch {
+	case current:
+		nameStyle = m.styles.selected
+	case selected:
+		nameStyle = m.styles.pointed
 	}
 
 	head := bar + marker + " " + nameStyle.Render(truncate(agent.Label, width-5))
 	return head + "\n" + m.subLine(agent, current, width, now)
+}
+
+// rowPrefix is the two cells before the status marker: presence on the left,
+// the cursor on the right, either of them possibly absent.
+func (m Model) rowPrefix(selected, current bool) string {
+	presence := " "
+	if current {
+		presence = m.styles.bar.Render(currentBar)
+	}
+	pointer := " "
+	if selected {
+		pointer = m.styles.cursor.Render(cursorGlyph)
+	}
+	return presence + pointer
 }
 
 // subLine is the context line, with the "aqui" tag pushed to the right margin
@@ -204,7 +345,9 @@ func (m Model) subtitle(agent state.Agent, now time.Time) string {
 // there when that is more than a shell prompt.
 func terminalContext(agent state.Agent) string {
 	context := shortenPath(agent.Dir)
-	if agent.Tool != "" && !shells[agent.Tool] {
+	// The label already names the program when there is one, so repeating it
+	// here would spend a third of the column saying "torre · torre".
+	if agent.Tool != "" && !shells[agent.Tool] && agent.Tool != agent.Label {
 		context = agent.Tool + " · " + context
 	}
 	if agent.Tmux.Index > 0 {

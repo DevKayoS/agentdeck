@@ -17,6 +17,7 @@ sidebar_width=${AGENTDECK_SIDEBAR_WIDTH:-30}
 name=$(basename "$dir")
 
 tmux new-window -c "$dir" -n "$name"
-tmux split-window -hb -l "$sidebar_width" -c "$dir" "agentdeck"
-tmux select-pane -R
+# The after-new-window hook may already have added the deck; ensure is a no-op
+# when it did, so the window never ends up with two of them.
+AGENTDECK_SIDEBAR_WIDTH="$sidebar_width" agentdeck-sidebar ensure
 tmux send-keys "$agent_cmd" C-m

@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Keeps exactly one agentdeck sidebar in a tmux window.
+#
+# Usage: agentdeck-sidebar [ensure|toggle|kill] [window]
+#   ensure  add a sidebar unless the window already has one (idempotent)
+#   toggle  remove the sidebar when there is one, add it otherwise
+#   kill    remove the sidebar, if any
+#   window  a tmux window target (default: the current window)
+#
+# `ensure` is what the after-new-window hook calls, so every window you open
+# comes with a deck instead of you having to remember to add one.
+set -euo pipefail
+
+if [ -z "${TMUX:-}" ]; then
+  echo "agentdeck-sidebar: precisa rodar dentro do tmux" >&2
+  exit 1
+fi
+
+action=${1:-toggle}
+window=${2:-}
+width=${AGENTDECK_SIDEBAR_WIDTH:-30}
+
+if [ -z "$window" ]; then
+  window=$(tmux display-message -p '#{window_id}')
+fi
+
+# Pane ids of the sidebars already in this window, one per line.
+sidebar_panes() {
+  # tmux starts the deck through the login shell, so the current command is
+  # the shell and only the start command names it.
+  tmux list-panes -t "$window" -F '#{pane_id} #{pane_current_command} #{pane_start_command}' 2>/dev/null |
+    awk '$2 == "agentdeck" || $3 == "agentdeck" { print $1 }'
+}
+
+add_sidebar() {
+  local path
+  path=$(tmux display-message -p -t "$window" '#{pane_current_path}')
+  tmux split-window -hb -l "$width" -t "$window" -c "$path" "agentdeck"
+  # Leave the user where they were: the deck is scenery, not the destination.
+  tmux select-pane -t "$window" -R
+}
+
+remove_sidebar() {
+  local pane
+  while read -r pane; do
+    [ -n "$pane" ] && tmux kill-pane -t "$pane"
+  done < <(sidebar_panes)
+}
+
+case "$action" in
+  ensure)
+    if [ -z "$(sidebar_panes)" ]; then add_sidebar; fi
+    ;;
+  kill)
+    remove_sidebar
+    ;;
+  toggle)
+    if [ -n "$(sidebar_panes)" ]; then remove_sidebar; else add_sidebar; fi
+    ;;
+  *)
+    echo "agentdeck-sidebar: acao desconhecida: $action" >&2
+    exit 1
+    ;;
+esac

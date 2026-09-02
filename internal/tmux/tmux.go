@@ -10,6 +10,9 @@ import (
 	"strings"
 )
 
+// SidebarCommand is what a pane running the deck itself reports to tmux.
+const SidebarCommand = "agentdeck"
+
 // ErrNoServer is returned when tmux is not running or not on PATH.
 var ErrNoServer = errors.New("tmux server not reachable")
 
@@ -42,13 +45,39 @@ func Focus(pane string) error {
 	return run("select-pane", "-t", pane)
 }
 
-// KillPane closes the pane running an agent.
+// KillPane closes the pane running an agent, and takes the window with it when
+// all that would be left is the sidebar: a window holding a lone deck is an
+// empty window the user then has to close by hand.
 func KillPane(pane string) error {
 	pane = strings.TrimSpace(pane)
 	if pane == "" {
 		return errors.New("no pane recorded for this agent")
 	}
-	return run("kill-pane", "-t", pane)
+	before := Panes()
+	window := PaneWindows(before)[pane]
+	if err := run("kill-pane", "-t", pane); err != nil {
+		return err
+	}
+	if window != "" && windowIsSpent(before, window, pane) {
+		return run("kill-window", "-t", window)
+	}
+	return nil
+}
+
+// windowIsSpent reports whether killing `killed` would leave the window with
+// nothing but sidebars in it.
+func windowIsSpent(panes []Pane, window, killed string) bool {
+	var kept, sidebars int
+	for _, pane := range panes {
+		if pane.Window != window || pane.ID == killed {
+			continue
+		}
+		kept++
+		if pane.IsSidebar() {
+			sidebars++
+		}
+	}
+	return kept > 0 && kept == sidebars
 }
 
 // PaneAlive reports whether the pane still exists in the tmux server.
@@ -75,12 +104,22 @@ type Pane struct {
 	Name    string
 	Active  bool
 	Command string
-	Path    string
+	// Start is the command tmux was asked to run. It matters because tmux
+	// launches that through the login shell, so a deck started as "agentdeck"
+	// reports "fish" as its current command.
+	Start string
+	Path  string
+}
+
+// IsSidebar reports whether a pane is running the deck itself.
+func (p Pane) IsSidebar() bool {
+	return p.Command == SidebarCommand || p.Start == SidebarCommand
 }
 
 // paneFormat is tab separated because a pane path may contain spaces.
 const paneFormat = "#{pane_id}\t#{window_id}\t#{session_name}\t#{window_index}\t" +
-	"#{window_name}\t#{pane_active}\t#{pane_current_command}\t#{pane_current_path}"
+	"#{window_name}\t#{pane_active}\t#{pane_current_command}\t#{pane_start_command}\t" +
+	"#{pane_current_path}"
 
 // Panes lists every pane in the server. A tmux that is not running yields no
 // panes rather than an error: the deck still renders, it just cannot say which
@@ -102,7 +141,7 @@ func Panes() []Pane {
 
 func parsePane(line string) (Pane, bool) {
 	fields := strings.Split(line, "\t")
-	if len(fields) != 8 {
+	if len(fields) != 9 {
 		return Pane{}, false
 	}
 	index, err := strconv.Atoi(fields[3])
@@ -117,8 +156,24 @@ func parsePane(line string) (Pane, bool) {
 		Name:    fields[4],
 		Active:  fields[5] == "1",
 		Command: fields[6],
-		Path:    fields[7],
+		Start:   fields[7],
+		Path:    fields[8],
 	}, true
+}
+
+// Capture returns the last `lines` lines a pane has on screen, which is what
+// lets the deck preview a window without switching to it. tmux keeps the
+// content of panes you are not looking at, so this works for any window.
+func Capture(pane string, lines int) []string {
+	pane = strings.TrimSpace(pane)
+	if pane == "" || lines <= 0 {
+		return nil
+	}
+	out, err := exec.Command("tmux", "capture-pane", "-p", "-t", pane, "-S", "-"+strconv.Itoa(lines)).Output()
+	if err != nil {
+		return nil
+	}
+	return strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 }
 
 // PaneWindows maps every pane to the window holding it, so the deck can tell

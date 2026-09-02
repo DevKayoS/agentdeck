@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,7 +90,7 @@ func TestViewListsAgentsAndMarksCursor(t *testing.T) {
 	m.cursor = 1
 
 	out := m.View()
-	for _, want := range []string{"agentes", "IS-2943", "lampzap", "▌", "mover"} {
+	for _, want := range []string{"agentes", "IS-2943", "lampzap", cursorGlyph, "mover"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("View() missing %q:\n%s", want, out)
 		}
@@ -226,5 +227,146 @@ func TestConfirmNamesWhatIsBeingClosed(t *testing.T) {
 	m.cursor = 1
 	if got := m.footer(30); !strings.Contains(got, "fechar esse pane?") {
 		t.Errorf("footer = %q, want the terminal wording", got)
+	}
+}
+
+func TestCursorAndCurrentAreToldApart(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{
+		{SessionID: "a", Label: "primeiro", Status: state.StatusIdle},
+		{SessionID: "b", Label: "segundo", Status: state.StatusIdle},
+	}
+	m.current, m.cursor = 0, 1
+
+	lines := strings.Split(m.View(), "\n")
+	var currentLine, cursorLine string
+	for _, line := range lines {
+		if strings.Contains(line, "primeiro") {
+			currentLine = line
+		}
+		if strings.Contains(line, "segundo") {
+			cursorLine = line
+		}
+	}
+
+	if !strings.HasPrefix(strings.TrimLeft(currentLine, " "), currentBar) {
+		t.Errorf("current row = %q, want it to lead with %q", currentLine, currentBar)
+	}
+	if strings.Contains(currentLine, cursorGlyph) {
+		t.Errorf("current row = %q, want no cursor glyph on it", currentLine)
+	}
+	if !strings.Contains(cursorLine, cursorGlyph) {
+		t.Errorf("cursor row = %q, want the cursor glyph %q", cursorLine, cursorGlyph)
+	}
+	if strings.Contains(cursorLine, currentBar) {
+		t.Errorf("cursor row = %q, want no current bar on it", cursorLine)
+	}
+}
+
+func TestTheSameRowCanBeBothCursorAndCurrent(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{{SessionID: "a", Label: "unico", Status: state.StatusIdle}}
+	m.current, m.cursor = 0, 0
+
+	line := m.View()
+	if !strings.Contains(line, currentBar) || !strings.Contains(line, cursorGlyph) {
+		t.Errorf("want both marks on the only row:\n%s", line)
+	}
+}
+
+func TestFitPreviewKeepsTheLastLinesThatFit(t *testing.T) {
+	lines := []string{"um", "dois", "tres", "", "  "}
+
+	got := fitPreview(lines, 10, 2)
+
+	if len(got) != 2 || got[0] != "dois" || got[1] != "tres" {
+		t.Errorf("fitPreview = %q, want the last two lines with the blank tail dropped", got)
+	}
+}
+
+func TestFitPreviewKeepsBlankLinesInsideTheOutput(t *testing.T) {
+	got := fitPreview([]string{"cabecalho", "", "corpo"}, 10, 5)
+
+	if len(got) != 3 || got[1] != "" {
+		t.Errorf("fitPreview = %q, want the pane's own spacing untouched", got)
+	}
+}
+
+func TestFitPreviewTruncatesWideLines(t *testing.T) {
+	got := fitPreview([]string{strings.Repeat("x", 40)}, 10, 5)
+	if len(got) != 1 || len([]rune(got[0])) != 10 {
+		t.Errorf("fitPreview = %q, want one line of 10 cells", got)
+	}
+}
+
+func TestWideDeckShowsThePreviewBesideTheList(t *testing.T) {
+	m := New()
+	m.width, m.height = 90, 12
+	m.agents = []state.Agent{{SessionID: "a", Label: "torre", Status: state.StatusIdle, Dir: "/tmp"}}
+	m.preview = []string{"deploys pendentes: 3"}
+
+	out := m.View()
+	if !strings.Contains(out, "deploys pendentes: 3") {
+		t.Errorf("want the preview beside the list:\n%s", out)
+	}
+	if !strings.Contains(out, "torre") {
+		t.Errorf("want the list to survive the split:\n%s", out)
+	}
+}
+
+func TestNarrowDeckStaysAListOnly(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 12
+	m.agents = []state.Agent{{SessionID: "a", Label: "torre", Status: state.StatusIdle, Dir: "/tmp"}}
+	m.preview = []string{"nao deveria aparecer"}
+
+	if out := m.View(); strings.Contains(out, "nao deveria aparecer") {
+		t.Errorf("a 30 column sidebar has no room for a preview:\n%s", out)
+	}
+}
+
+func manyAgents(n int) []state.Agent {
+	agents := make([]state.Agent, 0, n)
+	for i := 0; i < n; i++ {
+		agents = append(agents, state.Agent{
+			SessionID: fmt.Sprintf("s%d", i),
+			Label:     fmt.Sprintf("agente-%d", i),
+			Status:    state.StatusIdle,
+			UpdatedAt: time.Now().Unix(),
+		})
+	}
+	return agents
+}
+
+func TestLongListScrollsToKeepTheCursorVisible(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = manyAgents(20)
+	m.cursor = 19
+
+	out := m.View()
+	if !strings.Contains(out, "agente-19") {
+		t.Errorf("the cursor row must be on screen:\n%s", out)
+	}
+	if strings.Contains(out, "agente-0\n") {
+		t.Errorf("the top of the list must scroll away:\n%s", out)
+	}
+	if lines := strings.Count(out, "\n") + 1; lines > m.height {
+		t.Errorf("rendered %d lines into a %d line pane", lines, m.height)
+	}
+}
+
+func TestShortListIsNotScrolled(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = manyAgents(2)
+
+	out := m.View()
+	for _, want := range []string{"agente-0", "agente-1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("want %q on screen:\n%s", want, out)
+		}
 	}
 }

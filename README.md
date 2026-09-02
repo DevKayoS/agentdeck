@@ -25,7 +25,15 @@ with the cursor already on it.
 
 Windows running no agent are listed too, in tmux window order, with the window
 number you would type to reach them — the deck lists everywhere you can land,
-not only Claude Code. Set `AGENTDECK_TERMINALS=0` to list agents alone.
+not only Claude Code. A window is named after whatever it is running, so a
+window with `torre` in it says `torre`. Set `AGENTDECK_TERMINALS=0` to list
+agents alone.
+
+`▌` is where you are and `›` is what the keys will act on: scrolling the cursor
+never claims you moved. Given room — the `Alt+a` popup, or a wide pane — the
+deck previews the pane under the cursor beside the list, so you can look
+through your windows without leaving the one you are in. `Enter` is what
+actually takes you there.
 
 | Marker | Meaning |
 | --- | --- |
@@ -94,7 +102,7 @@ Inside the sidebar:
 | --- | --- |
 | `j` / `k` | move |
 | `Enter` | focus that agent's pane |
-| `x` | kill the agent's pane (asks first) |
+| `x` | kill that pane, and its window when only the deck would be left |
 | `n` | run `$AGENTDECK_NEW_CMD` |
 | `r` | refresh now |
 | `q` | quit |
@@ -108,8 +116,13 @@ In tmux, with no prefix:
 | `Alt+a` | floating agent picker |
 | `Alt+n` | new agent window (`[sidebar｜claude]`) |
 | `Alt+b` | add a sidebar to the current window |
+| `Alt+s` | hide or bring back this window's sidebar |
 | `Alt+h` / `Alt+l` | sidebar / agent |
 | `Alt+o` | toggle back to the last pane |
+
+Every new window gets a deck: the installed tmux config sets an
+`after-new-window` hook that calls `agentdeck-sidebar ensure`, which is a no-op
+when the window already has one. `Alt+s` toggles it off and back on.
 
 ## Commands
 

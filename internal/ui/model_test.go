@@ -235,3 +235,32 @@ func TestAgentsWithoutAPaneKeepTheirPlace(t *testing.T) {
 		t.Errorf("got %v, want the pane-less agent last", got)
 	}
 }
+
+func TestTerminalPrefersTheWindowsRealWork(t *testing.T) {
+	panes := []tmux.Pane{
+		{ID: "%1", Window: "@6", Session: "0", Index: 6, Name: "kayo", Active: true, Command: "fish", Path: "/home/kayo"},
+		{ID: "%2", Window: "@6", Session: "0", Index: 6, Name: "kayo", Command: "torre", Path: "/home/kayo/torre"},
+	}
+
+	got := merge(nil, panes)
+
+	if len(got) != 1 {
+		t.Fatalf("got %d rows, want one per window: %v", len(got), got)
+	}
+	if got[0].Tmux.Pane != "%2" || got[0].Tool != "torre" {
+		t.Errorf("row = %+v, want the pane running torre", got[0])
+	}
+	if got[0].Label != "torre" {
+		t.Errorf("label = %q, want the program that is running", got[0].Label)
+	}
+}
+
+func TestTerminalKeepsTheWindowNameWhenItIsNotADefault(t *testing.T) {
+	panes := []tmux.Pane{
+		{ID: "%1", Window: "@1", Session: "0", Index: 1, Name: "deploys", Active: true, Command: "fish", Path: "/home/kayo"},
+	}
+
+	if got := merge(nil, panes); got[0].Label != "deploys" {
+		t.Errorf("label = %q, want the window name the user chose", got[0].Label)
+	}
+}

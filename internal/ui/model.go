@@ -30,6 +30,10 @@ type pollMsg struct {
 	windows map[string]string
 }
 type spinMsg struct{}
+type previewMsg struct {
+	pane  string
+	lines []string
+}
 type flashMsg struct{ text string }
 type clearFlashMsg struct{}
 
@@ -51,9 +55,13 @@ type Model struct {
 	cursorPinned bool
 	popup        bool
 	newCmd       string
-	quitting     bool
-	spinning     bool
-	styles       styles
+	// preview holds the captured screen of the pane under the cursor, shown
+	// only when the deck is wide enough to have somewhere to put it.
+	preview     []string
+	previewPane string
+	quitting    bool
+	spinning    bool
+	styles      styles
 }
 
 // New builds a sidebar model. It reads the environment once so the render loop
@@ -123,9 +131,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cursor = clamp(m.cursor, 0, len(m.agents)-1)
 		if !m.spinning && m.anyRunning() {
 			m.spinning = true
-			return m, tea.Batch(poll(m.pollInterval(), m.hasTmux), spin())
+			return m, tea.Batch(poll(m.pollInterval(), m.hasTmux), spin(), m.capture())
 		}
-		return m, poll(m.pollInterval(), m.hasTmux)
+		return m, tea.Batch(poll(m.pollInterval(), m.hasTmux), m.capture())
+	case previewMsg:
+		m.previewPane, m.preview = msg.pane, msg.lines
+		return m, nil
 	case flashMsg:
 		m.flash = msg.text
 		return m, clearFlash()
@@ -148,12 +159,16 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "j", "down", "ctrl+n":
 		m.cursor, m.cursorPinned = clamp(m.cursor+1, 0, len(m.agents)-1), true
+		return m, m.capture()
 	case "k", "up", "ctrl+p":
 		m.cursor, m.cursorPinned = clamp(m.cursor-1, 0, len(m.agents)-1), true
+		return m, m.capture()
 	case "g", "home":
 		m.cursor, m.cursorPinned = 0, true
+		return m, m.capture()
 	case "G", "end":
 		m.cursor, m.cursorPinned = clamp(len(m.agents)-1, 0, len(m.agents)-1), true
+		return m, m.capture()
 	case "enter", "l", "right", " ":
 		return m.focusSelected()
 	case "x", "d":
@@ -306,16 +321,17 @@ func merge(agents []state.Agent, panes []tmux.Pane) []state.Agent {
 	return rows
 }
 
-// terminalPanes picks one pane per window to stand for it: the active one when
-// it is not a sidebar, else any other pane. A window running nothing but the
+// terminalPanes picks one pane per window to stand for it. A pane running a
+// real program beats an idle shell, since that program is what the window is
+// for; among equals the active pane wins. A window running nothing but the
 // sidebar has nowhere useful to jump to, so it yields none.
 func terminalPanes(panes []tmux.Pane) []tmux.Pane {
 	chosen := make(map[string]tmux.Pane)
 	for _, pane := range panes {
-		if pane.Command == "agentdeck" {
+		if pane.IsSidebar() {
 			continue
 		}
-		if current, ok := chosen[pane.Window]; ok && current.Active {
+		if current, ok := chosen[pane.Window]; ok && !betterPane(pane, current) {
 			continue
 		}
 		chosen[pane.Window] = pane
@@ -328,11 +344,29 @@ func terminalPanes(panes []tmux.Pane) []tmux.Pane {
 	return picked
 }
 
-// terminal describes a window with no agent in it. The window name is only
-// worth showing when tmux has not defaulted it to the running command.
+// betterPane reports whether candidate describes its window more usefully than
+// current does.
+func betterPane(candidate, current tmux.Pane) bool {
+	if working(candidate) != working(current) {
+		return working(candidate)
+	}
+	return candidate.Active && !current.Active
+}
+
+// working reports whether a pane is running something other than a shell
+// prompt.
+func working(pane tmux.Pane) bool {
+	return pane.Command != "" && !shells[pane.Command]
+}
+
+// terminal describes a window with no agent in it. The label falls through the
+// most specific name available: the program running there, then a window name
+// the user actually chose, then the folder.
 func terminal(pane tmux.Pane) state.Agent {
 	label := pane.Name
-	if label == "" || label == pane.Command {
+	if working(pane) {
+		label = pane.Command
+	} else if label == "" || label == pane.Command || label == filepath.Base(pane.Path) {
 		label = filepath.Base(pane.Path)
 	}
 	return state.Agent{
@@ -367,4 +401,22 @@ func sortRows(rows []state.Agent, windows map[string]string, panes []tmux.Pane) 
 			return left.Index < right.Index
 		}
 	})
+}
+
+// capture fetches the screen of the pane under the cursor, so moving the
+// cursor shows you what is in that window without moving you into it. It is a
+// no-op when nothing would be shown: a narrow deck, no tmux, or the deck's own
+// pane, which would only ever preview itself.
+func (m Model) capture() tea.Cmd {
+	agent := m.selected()
+	if !m.hasTmux || !m.previewing() || agent == nil {
+		return nil
+	}
+	pane, lines := agent.Tmux.Pane, m.height
+	if pane == "" || pane == m.selfPane {
+		return func() tea.Msg { return previewMsg{pane: pane} }
+	}
+	return func() tea.Msg {
+		return previewMsg{pane: pane, lines: tmux.Capture(pane, lines)}
+	}
 }
