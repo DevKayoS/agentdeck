@@ -1,5 +1,5 @@
 // Package state reads and writes the on-disk records that describe every
-// Claude Code agent session agentdeck knows about.
+// coding agent session agentdeck knows about.
 package state
 
 import (
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Status is the lifecycle phase of an agent, as reported by Claude Code hooks.
+// Status is the lifecycle phase of an agent, as reported by its hooks.
 type Status string
 
 const (
@@ -21,10 +21,26 @@ const (
 	StatusWaiting Status = "waiting" // asking the user for something
 	StatusDone    Status = "done"    // finished its turn
 
-	// StatusTerminal is not a Claude Code state: it marks a tmux window the
+	// StatusTerminal is not an agent state: it marks a tmux window the
 	// deck lists so plain terminals stay reachable alongside the agents.
 	StatusTerminal Status = "terminal"
 )
+
+// Kind is which coding agent a record describes. Records written before the
+// deck knew about more than one agent carry no kind, so the zero value reads
+// as Claude Code.
+type Kind string
+
+const (
+	KindClaude Kind = "claude"
+	KindCodex  Kind = "codex"
+)
+
+// kindNames are the labels the deck shows for each agent it knows.
+var kindNames = map[Kind]string{
+	KindClaude: "claude",
+	KindCodex:  "codex",
+}
 
 // StaleAfter is how long a record may go without an update before agentdeck
 // treats the agent as gone. Hooks refresh records on every tool call, so a
@@ -40,11 +56,13 @@ type Tmux struct {
 	Index int `json:"index,omitempty"`
 }
 
-// Agent is one Claude Code session.
+// Agent is one coding agent session.
 type Agent struct {
 	SessionID string `json:"session_id"`
-	Label     string `json:"label"`
-	// Title is the conversation title Claude Code generated, when it has one.
+	// Kind is the agent that wrote the record: empty means Claude Code.
+	Kind  Kind   `json:"agent,omitempty"`
+	Label string `json:"label"`
+	// Title is the conversation title the agent generated, when it has one.
 	Title     string `json:"title,omitempty"`
 	Dir       string `json:"dir"`
 	Branch    string `json:"branch,omitempty"`
@@ -54,6 +72,23 @@ type Agent struct {
 	Tmux      Tmux   `json:"tmux,omitempty"`
 	StartedAt int64  `json:"started_at"`
 	UpdatedAt int64  `json:"updated_at"`
+}
+
+// AgentKind is the record's kind with the Claude Code default applied.
+func (a Agent) AgentKind() Kind {
+	if a.Kind == "" {
+		return KindClaude
+	}
+	return a.Kind
+}
+
+// KindName is the short name the deck shows for the agent behind a record.
+func (a Agent) KindName() string {
+	kind := a.AgentKind()
+	if name, ok := kindNames[kind]; ok {
+		return name
+	}
+	return string(kind)
 }
 
 // Stale reports whether the record is too old to still describe a live agent.

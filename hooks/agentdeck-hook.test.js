@@ -145,3 +145,85 @@ test('a missing or titleless transcript keeps the folder label', () => {
   runHook('SessionStart', { session_id: 't5', cwd: os.homedir(), transcript_path: file }, env);
   assert.equal(record(dir, 't5').label, path.basename(os.homedir()));
 });
+
+test('codex kebab-case events drive the same statuses', () => {
+  const dir = freshDir();
+  const env = { AGENTDECK_DIR: dir };
+  const run = (event, payload) =>
+    execFileSync('node', [HOOK, event, 'codex'], {
+      input: JSON.stringify(payload),
+      env: { ...process.env, AGENTDECK_NOTIFY: '0', ...env },
+      encoding: 'utf8',
+    });
+
+  run('session-start', { session_id: 'c1', cwd: '/tmp' });
+  assert.equal(record(dir, 'c1').status, 'idle');
+  assert.equal(record(dir, 'c1').agent, 'codex');
+
+  run('pre-tool-use', { session_id: 'c1', cwd: '/tmp', tool_name: 'shell' });
+  assert.equal(record(dir, 'c1').status, 'running');
+  assert.equal(record(dir, 'c1').tool, 'shell');
+
+  run('permission-request', { session_id: 'c1', cwd: '/tmp', tool_name: 'apply_patch' });
+  assert.equal(record(dir, 'c1').status, 'waiting');
+  assert.match(record(dir, 'c1').message, /apply_patch/);
+
+  run('stop', { session_id: 'c1', cwd: '/tmp' });
+  assert.equal(record(dir, 'c1').status, 'done');
+
+  run('session-end', { session_id: 'c1', cwd: '/tmp' });
+  assert.equal(record(dir, 'c1'), null, 'session-end must drop the record');
+});
+
+test('an unknown agent argument falls back to Claude Code', () => {
+  const dir = freshDir();
+  execFileSync('node', [HOOK, 'SessionStart', 'nonesuch'], {
+    input: JSON.stringify({ session_id: 'u1', cwd: '/tmp' }),
+    env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_DIR: dir },
+    encoding: 'utf8',
+  });
+  assert.equal(record(dir, 'u1').agent, 'claude');
+});
+
+test('claude records still say which agent wrote them', () => {
+  const dir = freshDir();
+  runHook('SessionStart', { session_id: 'k1', cwd: '/tmp' }, { AGENTDECK_DIR: dir });
+  assert.equal(record(dir, 'k1').agent, 'claude');
+});
+
+test('an agent without titles is labelled by its first prompt', () => {
+  const dir = freshDir();
+  const env = { AGENTDECK_DIR: dir };
+  const run = (event, payload) =>
+    execFileSync('node', [HOOK, event, 'codex'], {
+      input: JSON.stringify(payload),
+      env: { ...process.env, AGENTDECK_NOTIFY: '0', ...env },
+      encoding: 'utf8',
+    });
+
+  run('SessionStart', { session_id: 'p1', cwd: '/tmp/projeto' });
+  assert.equal(record(dir, 'p1').label, 'projeto', 'no prompt yet: the folder names the row');
+
+  run('UserPromptSubmit', { session_id: 'p1', cwd: '/tmp/projeto', prompt: 'arruma o CNAB\nsegunda linha' });
+  assert.equal(record(dir, 'p1').label, 'arruma o CNAB');
+
+  run('UserPromptSubmit', { session_id: 'p1', cwd: '/tmp/projeto', prompt: 'agora outra coisa' });
+  assert.equal(record(dir, 'p1').label, 'arruma o CNAB', 'only the opening prompt names the row');
+});
+
+test('a permission request shows the reason codex gave', () => {
+  const dir = freshDir();
+  execFileSync('node', [HOOK, 'PermissionRequest', 'codex'], {
+    input: JSON.stringify({
+      session_id: 'r1',
+      cwd: '/tmp',
+      tool_name: 'Bash',
+      tool_input: { command: 'touch /opt/x', description: 'Autoriza criar /opt/x?' },
+    }),
+    env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_DIR: dir },
+    encoding: 'utf8',
+  });
+  const saved = record(dir, 'r1');
+  assert.equal(saved.status, 'waiting');
+  assert.equal(saved.message, 'Autoriza criar /opt/x?');
+});

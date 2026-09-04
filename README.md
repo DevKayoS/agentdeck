@@ -1,8 +1,9 @@
 # agentdeck
 
-A keyboard-driven sidebar for the Claude Code agents running in your tmux
-session. Every agent shows a coloured marker, so a glance tells you which one
-finished, which one is waiting on you, and which one is still working.
+A keyboard-driven sidebar for the coding agents running in your tmux session —
+Claude Code and Codex. Every agent shows a coloured marker, so a glance tells
+you which one finished, which one is waiting on you, and which one is still
+working.
 
 ```
 ┌─ AGENTES ────┬──────────────────────────────────┐
@@ -18,14 +19,15 @@ finished, which one is waiting on you, and which one is still working.
 └──────────────┴──────────────────────────────────┘
 ```
 
-Each agent is named after its Claude Code conversation title, falling back to
-the folder it runs in while the conversation has no title yet. The agent
-sharing a tmux window with the sidebar is tagged `aqui`, and the deck opens
-with the cursor already on it.
+Each agent is named after its conversation title, falling back to the first
+thing you asked it for, and then to the folder it runs in. Rows from an agent
+other than Claude Code say which agent they belong to, so a Codex row reads
+`codex · Bash · 4s`. The agent sharing a tmux window with the sidebar is tagged
+`aqui`, and the deck opens with the cursor already on it.
 
 Windows running no agent are listed too, in tmux window order, with the window
 number you would type to reach them — the deck lists everywhere you can land,
-not only Claude Code. A window is named after whatever it is running, so a
+not only the agents. A window is named after whatever it is running, so a
 window with `torre` in it says `torre`. Set `AGENTDECK_TERMINALS=0` to list
 agents alone.
 
@@ -52,19 +54,26 @@ waiting — on WSL (Windows toast), macOS, and Linux.
 
 ## How it works
 
-Claude Code hooks write one small JSON record per session into a state
-directory. The sidebar polls that directory; nothing talks to Claude Code
-directly, so a broken deck can never break a session.
+Agent hooks write one small JSON record per session into a state directory. The
+sidebar polls that directory; nothing talks to an agent directly, so a broken
+deck can never break a session.
 
 ```
-Claude Code hook  ->  ~/.local/share/agentdeck/agents/<session>.json  ->  sidebar
-                                                                      ->  tmux status bar
+agent hook  ->  ~/.local/share/agentdeck/agents/<session>.json  ->  sidebar
+                                                                ->  tmux status bar
 ```
 
 Each record carries the session's `$TMUX_PANE`, which is what lets the sidebar
 jump focus to the right pane — and, by comparing tmux windows, mark the agent
 you are currently sitting in. The record also carries the conversation title,
 read from the session transcript the hook is handed.
+
+The same hook script serves every agent: it takes the event as its first
+argument and the agent as its second, and the record says which agent wrote it.
+Claude Code and Codex speak the same hook protocol, so supporting a second
+agent is a second wiring of one script, not a second code path. Where they
+differ, the hook translates: Claude Code asks for you through `Notification`,
+Codex through `PermissionRequest`, and both land on the same waiting marker.
 
 ## Install
 
@@ -97,6 +106,23 @@ node "$HOME/.config/agentdeck/agentdeck-hook.js" <EventName>
 
 `hooks/settings-snippet.json` has the block ready to merge — replace
 `AGENTDECK_HOOK_PATH` with the installed path.
+
+**Codex** (optional) — in `~/.codex/hooks.json`, one hook per event
+(`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
+`PermissionRequest`, `Stop`, `SessionEnd`), each running:
+
+```
+node "$HOME/.config/agentdeck/agentdeck-hook.js" <EventName> codex
+```
+
+`hooks/codex-hooks.json` is that whole file, ready to copy — again replacing
+`AGENTDECK_HOOK_PATH`. Codex reviews hooks before it will run them: the first
+session after you write the file asks, and you have to pick **Trust all and
+continue**. Until you do, Codex loads the file and runs nothing. It asks again
+whenever the file changes.
+
+Codex fires no `Stop` when you interrupt a turn, so an interrupted agent keeps
+its last marker until you prompt it again.
 
 ## Keys
 
@@ -183,8 +209,8 @@ agent is running.
 ## Tests
 
 ```sh
-go test ./...       # sidebar and state
-node --test         # hook
+go test ./...                          # sidebar and state
+node --test hooks/agentdeck-hook.test.js  # hook
 ```
 
 ## License

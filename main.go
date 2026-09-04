@@ -50,7 +50,7 @@ func dispatch(command string) error {
 }
 
 func printUsage() {
-	fmt.Println(`agentdeck — sidebar de agentes Claude Code para tmux
+	fmt.Println(`agentdeck — sidebar de agentes (Claude Code, Codex) para tmux
 
 uso:
   agentdeck                painel interativo (padrao)

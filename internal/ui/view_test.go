@@ -402,3 +402,32 @@ func TestFitPreviewMeasuresColouredLinesByWhatIsVisible(t *testing.T) {
 		t.Errorf("the colour must survive the cut: %q", got[0])
 	}
 }
+
+func TestSubtitleNamesOnlyTheNonClaudeAgents(t *testing.T) {
+	m := New()
+	now := time.Now()
+	at := now.Add(-5 * time.Second).Unix()
+
+	claude := state.Agent{Status: state.StatusRunning, Tool: "Bash", UpdatedAt: at}
+	if got := m.subtitle(claude, now); strings.Contains(got, "claude") {
+		t.Errorf("a Claude Code row must not be labelled: %q", got)
+	}
+
+	codex := state.Agent{Kind: state.KindCodex, Status: state.StatusRunning, Tool: "shell", UpdatedAt: at}
+	got := m.subtitle(codex, now)
+	if !strings.HasPrefix(got, "codex · ") {
+		t.Errorf("codex subtitle = %q, want it to name the agent first", got)
+	}
+	if !strings.Contains(got, "shell") {
+		t.Errorf("codex subtitle lost the tool: %q", got)
+	}
+}
+
+func TestTerminalRowIsNeverLabelledWithAnAgent(t *testing.T) {
+	m := New()
+	now := time.Now()
+	terminal := state.Agent{Status: state.StatusTerminal, Dir: "/tmp", UpdatedAt: now.Unix()}
+	if got := m.subtitle(terminal, now); strings.Contains(got, "claude") {
+		t.Errorf("terminal subtitle = %q, want no agent name", got)
+	}
+}

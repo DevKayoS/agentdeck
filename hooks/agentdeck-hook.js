@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 /**
- * agentdeck hook — records the state of a Claude Code session so the sidebar
+ * agentdeck hook — records the state of a coding agent session so the sidebar
  * and the tmux status bar can show it, and raises a desktop notification when
  * an agent finishes or needs the user.
  *
  * Wire it into ~/.claude/settings.json with the event name as the argument:
  *   node .../agentdeck-hook.js SessionStart
+ *
+ * Codex speaks the same hook protocol, so its ~/.codex/hooks.json runs the
+ * same script and names the agent in a second argument:
+ *   node .../agentdeck-hook.js SessionStart codex
  *
  * The hook never fails the tool call it is attached to: every path exits 0.
  */
@@ -16,14 +20,34 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 
+/**
+ * Both agents fire the same lifecycle. Events are matched on their letters
+ * alone, so a name that arrives dashed or lowercased still lands on its status.
+ */
 const STATUS_BY_EVENT = {
-  SessionStart: 'idle',
-  UserPromptSubmit: 'running',
-  PreToolUse: 'running',
-  PostToolUse: 'running',
-  Notification: 'waiting',
-  Stop: 'done',
+  sessionstart: 'idle',
+  userpromptsubmit: 'running',
+  pretooluse: 'running',
+  posttooluse: 'running',
+  notification: 'waiting',
+  // Codex has no Notification event: it asks for the user through a
+  // permission request, which is the same "your turn" moment.
+  permissionrequest: 'waiting',
+  stop: 'done',
 };
+
+/** The agents the deck knows, and how a notification names them. */
+const AGENTS = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+};
+
+const DEFAULT_AGENT = 'claude';
+
+/** Reduces an event name to its letters, so casing and dashes stop mattering. */
+function eventKey(event) {
+  return String(event).toLowerCase().replace(/[^a-z]/g, '');
+}
 
 function stateDir() {
   if (process.env.AGENTDECK_DIR) return process.env.AGENTDECK_DIR;
@@ -97,9 +121,10 @@ function lastTitle(text) {
 }
 
 /**
- * The conversation title Claude Code generated for this session, read from its
+ * The conversation title the agent generated for this session, read from its
  * transcript. Scans the tail first and only falls back to the whole file while
- * the transcript is small enough for that to stay cheap.
+ * the transcript is small enough for that to stay cheap. Codex titles nothing,
+ * so its records have none and fall back to the opening prompt.
  */
 function transcriptTitle(transcriptPath) {
   if (!transcriptPath) return '';
@@ -114,10 +139,22 @@ function transcriptTitle(transcriptPath) {
   }
 }
 
-/** A short human label: the conversation title when there is one, else the folder. */
-function buildLabel(dir, title) {
-  const name = (title || '').trim() || path.basename(dir || '') || 'agente';
+/**
+ * A short human label: the conversation title when the agent generated one,
+ * else the first thing the user asked for, else the folder. Codex never titles
+ * a conversation, so the prompt is what keeps its rows apart in the deck.
+ */
+function buildLabel(dir, title, prompt) {
+  const name =
+    (title || '').trim() || firstLine(prompt) || path.basename(dir || '') || 'agente';
   return name.length > LABEL_MAX ? name.slice(0, LABEL_MAX) : name;
+}
+
+/** The first non-empty line of a prompt, collapsed to single spaces. */
+function firstLine(prompt) {
+  const text = String(prompt || '').trim();
+  if (!text) return '';
+  return text.split('\n')[0].replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -181,14 +218,15 @@ function detach(command, args) {
 }
 
 function main() {
-  const event = process.argv[2] || '';
+  const event = eventKey(process.argv[2] || '');
+  const agent = AGENTS[process.argv[3]] ? process.argv[3] : DEFAULT_AGENT;
   const payload = readStdin();
   const sessionID = payload.session_id;
   if (!sessionID) return;
 
   const file = path.join(stateDir(), `${sessionID}.json`);
 
-  if (event === 'SessionEnd') {
+  if (event === 'sessionend') {
     try {
       fs.unlinkSync(file);
     } catch {
@@ -205,17 +243,24 @@ function main() {
   // so a long session costs one transcript read instead of one per tool call.
   const kept = dirChanged ? '' : previous.title || '';
   const title = kept || transcriptTitle(payload.transcript_path);
+  // The opening prompt is remembered once, as the label for agents that never
+  // title their conversations. A title, when one arrives, still wins.
+  const prompt = dirChanged ? '' : previous.prompt || '';
+  const firstPrompt =
+    prompt || (event === 'userpromptsubmit' ? firstLine(payload.prompt).slice(0, LABEL_MAX) : '');
   const now = Math.floor(Date.now() / 1000);
 
   const record = {
     session_id: sessionID,
-    label: buildLabel(dir, title),
+    agent,
+    label: buildLabel(dir, title, firstPrompt),
     dir,
     branch,
     title,
+    prompt: firstPrompt,
     status: STATUS_BY_EVENT[event] || previous.status || 'idle',
-    tool: event === 'PreToolUse' ? payload.tool_name || '' : '',
-    message: event === 'Notification' ? payload.message || '' : '',
+    tool: event === 'pretooluse' ? payload.tool_name || '' : '',
+    message: waitingMessage(event, payload),
     tmux: {
       pane: process.env.TMUX_PANE || previous.tmux?.pane || '',
     },
@@ -225,10 +270,28 @@ function main() {
 
   writeRecord(file, record);
 
-  if (event === 'Stop') notify('Claude Code', `${record.label} terminou`);
-  if (event === 'Notification') {
-    notify('Claude Code', record.message || `${record.label} esta esperando voce`);
+  const name = AGENTS[agent];
+  if (event === 'stop') notify(name, `${record.label} terminou`);
+  if (event === 'notification' || event === 'permissionrequest') {
+    notify(name, record.message || `${record.label} esta esperando voce`);
   }
+}
+
+/**
+ * What to show while the agent waits: Claude Code sends the reason as a
+ * message, Codex sends the tool it wants permission for.
+ */
+function waitingMessage(event, payload) {
+  if (event === 'notification') return payload.message || '';
+  if (event === 'permissionrequest') {
+    // Codex explains what it wants to do in the tool input; the tool name is
+    // the fallback when it does not.
+    const reason = firstLine(payload.tool_input && payload.tool_input.description);
+    if (reason) return reason;
+    const tool = payload.tool_name || '';
+    return tool ? `permissao para ${tool}` : '';
+  }
+  return '';
 }
 
 try {

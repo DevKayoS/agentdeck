@@ -332,8 +332,18 @@ func (m Model) marker(status state.Status) string {
 	}
 }
 
-// subtitle is the second line of a row: what the agent is doing and for how long.
+// subtitle is the second line of a row: what the agent is doing and for how
+// long, behind the name of the agent when it is not the Claude Code the deck
+// was built around. A single-agent deck therefore reads exactly as before.
 func (m Model) subtitle(agent state.Agent, now time.Time) string {
+	if agent.Status != state.StatusTerminal && agent.AgentKind() != state.KindClaude {
+		return agent.KindName() + " · " + m.agentContext(agent, now)
+	}
+	return m.agentContext(agent, now)
+}
+
+// agentContext is what the agent is doing and for how long.
+func (m Model) agentContext(agent state.Agent, now time.Time) string {
 	age := humanizeAge(agent.Since(now))
 	switch agent.Status {
 	case state.StatusTerminal:

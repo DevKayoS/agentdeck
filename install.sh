@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # agentdeck installer: builds the binary, installs the helper scripts, and
-# prints the two snippets you still have to paste (tmux and Claude Code).
+# prints the snippets you still have to paste (tmux, Claude Code and Codex).
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -29,7 +29,7 @@ hook="$conf_dir/agentdeck-hook.js"
 
 cat <<TXT
 
-==> falta ligar em dois lugares
+==> falta ligar nos seus agentes
 
 1) ~/.tmux.conf
    source-file $conf_dir/agentdeck.tmux.conf
@@ -38,8 +38,14 @@ cat <<TXT
    SessionStart, UserPromptSubmit, PreToolUse, Notification, Stop, SessionEnd
    comando: node "$hook" <NomeDoEvento>
 
-   Para gerar o JSON pronto:
-   $bin_dir/agentdeck --help
-   ou copie hooks/settings-snippet.json deste repositorio.
+   Copie hooks/settings-snippet.json deste repositorio e troque
+   AGENTDECK_HOOK_PATH por $hook.
+
+3) ~/.codex/hooks.json (opcional, so se voce usa o Codex)
+   Copie hooks/codex-hooks.json deste repositorio e troque
+   AGENTDECK_HOOK_PATH por $hook.
+
+   O Codex pede para confiar nos hooks na primeira vez que abre: escolha
+   "Trust all and continue". Sem isso ele carrega o arquivo e nao roda nada.
 
 TXT

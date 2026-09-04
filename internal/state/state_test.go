@@ -129,3 +129,40 @@ func TestRemoveRejectsIDsThatEscapeTheDir(t *testing.T) {
 		t.Fatalf("Remove deleted a file outside the dir: %v", err)
 	}
 }
+
+func TestKindDefaultsToClaudeCode(t *testing.T) {
+	// Records written before the deck knew about Codex carry no agent field.
+	old := Agent{SessionID: "s1"}
+	if old.AgentKind() != KindClaude {
+		t.Errorf("a record without an agent = %q, want %q", old.AgentKind(), KindClaude)
+	}
+	if old.KindName() != "claude" {
+		t.Errorf("KindName() = %q, want claude", old.KindName())
+	}
+
+	codex := Agent{SessionID: "s2", Kind: KindCodex}
+	if codex.KindName() != "codex" {
+		t.Errorf("KindName() = %q, want codex", codex.KindName())
+	}
+
+	// An agent the deck has never heard of still names itself.
+	unknown := Agent{SessionID: "s3", Kind: Kind("gemini")}
+	if unknown.KindName() != "gemini" {
+		t.Errorf("KindName() = %q, want gemini", unknown.KindName())
+	}
+}
+
+func TestLoadReadsTheAgentField(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AGENTDECK_DIR", dir)
+	now := time.Now().Unix()
+	writeFixture(t, dir, "s1.json", `{"session_id":"s1","agent":"codex","label":"deck","status":"running","started_at":1,"updated_at":`+itoa(now)+`}`)
+
+	agents, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(agents) != 1 || agents[0].AgentKind() != KindCodex {
+		t.Fatalf("Load lost the agent kind: %+v", agents)
+	}
+}
