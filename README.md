@@ -6,7 +6,7 @@ you which one finished, which one is waiting on you, and which one is still
 working.
 
 ```
-┌─ AGENTES ────┬──────────────────────────────────┐
+┌─ TERMINAIS ──┬──────────────────────────────────┐
 │ ● IS-2943    │ ⏺ Claude Code                    │
 │   terminou   │                                  │
 │ ⠹ IS-2944    │ > analisando o handler...        │
@@ -154,6 +154,11 @@ Every new window gets a deck: the installed tmux config sets an
 `after-new-window` hook that calls `agentdeck-sidebar ensure`, which is a no-op
 when the window already has one. `Alt+s` toggles it off and back on.
 
+Resize a sidebar — drag its border, or `resize-pane` from the keyboard — and
+that width becomes the width of every sidebar: new windows open with it, and
+existing ones are fitted to it as you switch to them. It lives in the tmux
+option `@agentdeck-sidebar-width`, so it lasts until the server stops.
+
 A deck keeps running the binary it started with, so after upgrading run
 `agentdeck-sidebar reload` to restart every sidebar in the server. Windows
 opened before the upgrade otherwise keep the old behaviour.
@@ -173,7 +178,7 @@ agentdeck list          # current state as JSON
 | `AGENTDECK_DIR` | XDG data dir | where records live |
 | `AGENTDECK_NEW_CMD` | `tmux new-window -c "$PWD"` | command bound to `n`, set by the tmux config |
 | `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window` launches |
-| `AGENTDECK_SIDEBAR_WIDTH` | `30` | sidebar columns |
+| `AGENTDECK_SIDEBAR_WIDTH` | `30` | sidebar columns until you resize one |
 | `AGENTDECK_NOTIFY` | `1` | set to `0` to silence notifications |
 | `AGENTDECK_TERMINALS` | `1` | set to `0` to hide windows with no agent |
 | `AGENTDECK_ZOOM` | `1` | set to `0` to stop the deck zooming to preview |

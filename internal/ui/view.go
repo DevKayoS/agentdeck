@@ -197,9 +197,11 @@ func (m Model) contentWidth() int {
 }
 
 // header is deliberately quiet: lowercase, muted, with the count on the right.
+// The deck lists every window, agent or not, so it is titled and counted as
+// terminals rather than as agents.
 func (m Model) header(width int) string {
-	title := m.styles.header.Render("agentes")
-	count := m.styles.count.Render(fmt.Sprintf("%d", m.agentCount()))
+	title := m.styles.header.Render("terminais")
+	count := m.styles.count.Render(fmt.Sprintf("%d", len(m.agents)))
 	gap := width - lipgloss.Width(title) - lipgloss.Width(count)
 	if gap < 1 {
 		gap = 1
@@ -213,7 +215,7 @@ const rowLines = 3
 
 func (m Model) list(width int) string {
 	if len(m.agents) == 0 {
-		return m.styles.empty.Render(truncate("nenhum agente ativo", width)) + "\n"
+		return m.styles.empty.Render(truncate("nenhum terminal aberto", width)) + "\n"
 	}
 	now := time.Now()
 	first, last := m.window()
@@ -305,18 +307,6 @@ func (m Model) markerStyle(status state.Status) lipgloss.Style {
 		return style
 	}
 	return m.styles.marker[state.StatusIdle]
-}
-
-// agentCount is the number of real Claude Code sessions, so listing terminals
-// never inflates the header.
-func (m Model) agentCount() int {
-	var n int
-	for _, agent := range m.agents {
-		if agent.Status != state.StatusTerminal {
-			n++
-		}
-	}
-	return n
 }
 
 func (m Model) marker(status state.Status) string {

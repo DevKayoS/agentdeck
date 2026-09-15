@@ -258,7 +258,7 @@ func (m Model) spawnNew() (tea.Model, tea.Cmd) {
 		return m, func() tea.Msg { return flashMsg{text: "falhou: " + err.Error()} }
 	}
 	go func() { _ = cmd.Wait() }()
-	return m, func() tea.Msg { return flashMsg{text: "abrindo agente novo"} }
+	return m, func() tea.Msg { return flashMsg{text: "abrindo terminal novo"} }
 }
 
 // pollInterval backs off once nothing is moving on screen.

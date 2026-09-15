@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # Keeps exactly one agentdeck sidebar in a tmux window.
 #
-# Usage: agentdeck-sidebar [ensure|toggle|kill|reload] [window]
-#   ensure  add a sidebar unless the window already has one (idempotent)
-#   toggle  remove the sidebar when there is one, add it otherwise
-#   kill    remove the sidebar, if any
-#   reload  restart every sidebar in the server, picking up a new binary
-#   window  a tmux window target (default: the current window)
+# Usage: agentdeck-sidebar [ensure|toggle|kill|reload|remember|fit] [window]
+#   ensure    add a sidebar unless the window already has one (idempotent)
+#   toggle    remove the sidebar when there is one, add it otherwise
+#   kill      remove the sidebar, if any
+#   reload    restart every sidebar in the server, picking up a new binary
+#   remember  keep this window's sidebar width as the width for every sidebar
+#   fit       resize this window's sidebar to the remembered width
+#   window    a tmux window target (default: the current window)
 #
 # `ensure` is what the after-new-window hook calls, so every window you open
 # comes with a deck instead of you having to remember to add one.
+#
+# Every window has its own sidebar pane, so a width dragged in one window would
+# otherwise be lost the moment you moved to the next. `remember` runs after you
+# resize a pane and `fit` whenever you land in a window, which makes the width
+# you chose follow you around.
 set -euo pipefail
 
 if [ -z "${TMUX:-}" ]; then
@@ -19,7 +26,21 @@ fi
 
 action=${1:-toggle}
 window=${2:-}
-width=${AGENTDECK_SIDEBAR_WIDTH:-30}
+
+# The width the user last dragged a sidebar to lives in a server-wide tmux
+# option, so it outlives any one deck; before that, the configured default.
+width_option=@agentdeck-sidebar-width
+default_width=${AGENTDECK_SIDEBAR_WIDTH:-30}
+
+remembered_width() {
+  local width
+  width=$(tmux show-options -gqv "$width_option")
+  if [[ "$width" =~ ^[0-9]+$ ]] && [ "$width" -gt 0 ]; then
+    echo "$width"
+  else
+    echo "$default_width"
+  fi
+}
 
 if [ -z "$window" ]; then
   window=$(tmux display-message -p '#{window_id}')
@@ -58,7 +79,7 @@ add_sidebar() {
   if [ -n "$(sidebar_panes)" ]; then return 0; fi
   local path
   path=$(tmux display-message -p -t "$window" '#{pane_current_path}')
-  tmux split-window -hb -l "$width" -t "$window" -c "$path" "agentdeck"
+  tmux split-window -hb -l "$(remembered_width)" -t "$window" -c "$path" "agentdeck"
   # Leave the user where they were: the deck is scenery, not the destination.
   tmux select-pane -t "$window" -R
 }
@@ -70,6 +91,36 @@ remove_sidebar() {
   done < <(sidebar_panes)
 }
 
+# The window's only sidebar, when its width means something: a zoomed deck
+# covers the whole window, and a deck left alone in its window fills it, and
+# neither is a width anybody chose.
+resizable_sidebar() {
+  local panes zoomed
+  read -r panes zoomed < <(tmux display-message -p -t "$window" '#{window_panes} #{window_zoomed_flag}')
+  [ "${panes:-0}" -gt 1 ] && [ "${zoomed:-1}" = 0 ] || return 0
+  local sidebars
+  sidebars=$(sidebar_panes)
+  [ "$(printf '%s\n' "$sidebars" | grep -c .)" = 1 ] && echo "$sidebars"
+  return 0
+}
+
+remember_width() {
+  local pane width
+  pane=$(resizable_sidebar)
+  [ -n "$pane" ] || return 0
+  width=$(tmux display-message -p -t "$pane" '#{pane_width}')
+  tmux set-option -g "$width_option" "$width"
+}
+
+fit_width() {
+  local pane want have
+  pane=$(resizable_sidebar)
+  [ -n "$pane" ] || return 0
+  want=$(remembered_width)
+  have=$(tmux display-message -p -t "$pane" '#{pane_width}')
+  [ "$have" = "$want" ] || tmux resize-pane -t "$pane" -x "$want"
+}
+
 case "$action" in
   ensure)
     if [ -z "$(sidebar_panes)" ]; then with_lock add_sidebar; fi
@@ -79,6 +130,12 @@ case "$action" in
     ;;
   toggle)
     if [ -n "$(sidebar_panes)" ]; then remove_sidebar; else with_lock add_sidebar; fi
+    ;;
+  remember)
+    remember_width
+    ;;
+  fit)
+    fit_width
     ;;
   reload)
     # A deck keeps running the binary it started with, so windows opened before

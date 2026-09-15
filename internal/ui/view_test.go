@@ -92,17 +92,30 @@ func TestViewListsAgentsAndMarksCursor(t *testing.T) {
 	m.cursor = 1
 
 	out := m.View()
-	for _, want := range []string{"agentes", "IS-2943", "lampzap", cursorGlyph, "mover"} {
+	for _, want := range []string{"terminais", "IS-2943", "lampzap", cursorGlyph, "mover"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("View() missing %q:\n%s", want, out)
 		}
 	}
 }
 
+func TestHeaderCountsTerminalsAlongsideAgents(t *testing.T) {
+	m := New()
+	m.agents = []state.Agent{
+		{SessionID: "a", Label: "IS-2943", Status: state.StatusDone},
+		{Label: "torre", Status: state.StatusTerminal},
+		{Label: "fish", Status: state.StatusTerminal},
+	}
+	got := m.header(30)
+	if !strings.Contains(got, "terminais") || !strings.HasSuffix(strings.TrimSpace(got), "3") {
+		t.Errorf("header() = %q, want the terminais title and a count of 3", got)
+	}
+}
+
 func TestViewWithoutAgentsShowsEmptyState(t *testing.T) {
 	m := New()
 	m.width = 30
-	if out := m.View(); !strings.Contains(out, "nenhum agente ativo") {
+	if out := m.View(); !strings.Contains(out, "nenhum terminal aberto") {
 		t.Errorf("empty View() = %q", out)
 	}
 }
@@ -198,19 +211,6 @@ func TestTerminalRunningSomethingShowsTheCommand(t *testing.T) {
 	}
 	if strings.Contains(out, "fish · ") {
 		t.Errorf("a bare shell is noise, not context:\n%s", out)
-	}
-}
-
-func TestHeaderCountsAgentsNotTerminals(t *testing.T) {
-	m := New()
-	m.width, m.height = 30, 20
-	m.agents = []state.Agent{
-		{SessionID: "a", Label: "um", Status: state.StatusIdle},
-		{SessionID: "tmux:%1", Label: "dois", Status: state.StatusTerminal},
-	}
-
-	if got := m.header(30); !strings.HasSuffix(strings.TrimRight(got, " "), "1") {
-		t.Errorf("header = %q, want it to count only the agent", got)
 	}
 }
 
