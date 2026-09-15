@@ -99,6 +99,33 @@ func TestViewListsAgentsAndMarksCursor(t *testing.T) {
 	}
 }
 
+func TestTerminalRowLeadsWithItsBranch(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{{
+		SessionID: "tmux:%6", Label: "nvim", Branch: "IS-2942", Dir: "/srv/lamp",
+		Status: state.StatusTerminal, Tool: "nvim", Tmux: state.Tmux{Index: 6},
+	}}
+
+	out := m.View()
+	if !strings.Contains(out, "IS-2942 - nvim") {
+		t.Errorf("want the row named IS-2942 - nvim:\n%s", out)
+	}
+	if !strings.Contains(out, "6 · /srv/lamp") || strings.Contains(out, "nvim · ") {
+		t.Errorf("want the sub line to stay the window and path:\n%s", out)
+	}
+}
+
+func TestAgentRowIsNotRenamedByItsBranch(t *testing.T) {
+	m := New()
+	m.width, m.height = 30, 20
+	m.agents = []state.Agent{{SessionID: "a", Label: "IS-2943", Branch: "main", Status: state.StatusDone}}
+
+	if out := m.View(); strings.Contains(out, "main - IS-2943") {
+		t.Errorf("an agent keeps its own name:\n%s", out)
+	}
+}
+
 func TestHeaderCountsTerminalsAlongsideAgents(t *testing.T) {
 	m := New()
 	m.agents = []state.Agent{

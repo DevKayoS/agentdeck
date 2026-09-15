@@ -134,7 +134,7 @@ func (m Model) previewPanel(width int) []string {
 		return []string{m.styles.empty.Render(truncate("nada pra ver", width))}
 	}
 	head := []string{
-		m.styles.header.Render(truncate(agent.Label, width)),
+		m.styles.header.Render(truncate(rowLabel(*agent), width)),
 		m.styles.rule.Render(strings.Repeat("─", width)),
 		"",
 	}
@@ -269,8 +269,18 @@ func (m Model) row(agent state.Agent, selected, current bool, width int, now tim
 		nameStyle = m.styles.pointed
 	}
 
-	head := bar + marker + " " + nameStyle.Render(truncate(agent.Label, width-5))
+	head := bar + marker + " " + nameStyle.Render(truncate(rowLabel(agent), width-5))
 	return head + "\n" + m.subLine(agent, current, width, now)
+}
+
+// rowLabel names a row. A window running a program leads with the branch it
+// is on, so two nvims in two checkouts read as the branches they belong to.
+// An agent's own name already says what it is working on, so it stays as is.
+func rowLabel(agent state.Agent) string {
+	if agent.Status == state.StatusTerminal && agent.Branch != "" {
+		return agent.Branch + " - " + agent.Label
+	}
+	return agent.Label
 }
 
 // rowPrefix is the two cells before the status marker: presence on the left,

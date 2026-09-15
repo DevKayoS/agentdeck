@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/DevKayoS/agentdeck/internal/gitbranch"
 	"github.com/DevKayoS/agentdeck/internal/sshhost"
 	"github.com/DevKayoS/agentdeck/internal/state"
 	"github.com/DevKayoS/agentdeck/internal/theme"
@@ -437,6 +438,16 @@ func terminalLabel(pane tmux.Pane, host string) string {
 	return pane.Command
 }
 
+// terminalBranch is the git branch a window's program is working on. Only a
+// running program gets one: an idle shell is already named after its folder,
+// and an ssh is working on another machine's files rather than the local path.
+func terminalBranch(pane tmux.Pane) string {
+	if !working(pane) || pane.Command == sshCommand {
+		return ""
+	}
+	return gitbranch.For(pane.Path)
+}
+
 // terminal describes a window with no agent in it, so the deck lists every
 // place you can land in and not only the ones running Claude Code.
 func terminal(pane tmux.Pane) state.Agent {
@@ -444,6 +455,7 @@ func terminal(pane tmux.Pane) state.Agent {
 		SessionID: "tmux:" + pane.ID,
 		Label:     terminalLabel(pane, sshhost.For(pane.PID)),
 		Dir:       pane.Path,
+		Branch:    terminalBranch(pane),
 		Status:    state.StatusTerminal,
 		Tool:      pane.Command,
 		Tmux:      state.Tmux{Pane: pane.ID, Window: pane.Window, Session: pane.Session, Index: pane.Index},

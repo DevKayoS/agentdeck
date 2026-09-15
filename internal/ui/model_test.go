@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -366,6 +368,37 @@ func TestTerminalLabelIgnoresAHostWhenNothingIsRunning(t *testing.T) {
 	pane := tmux.Pane{ID: "%9", Command: "fish", Name: "fish", Path: "/home/kayo/torre"}
 	if got := terminalLabel(pane, "prod-services"); got != "torre" {
 		t.Errorf("got %q, want torre", got)
+	}
+}
+
+func gitRepo(t *testing.T, branch string) string {
+	t.Helper()
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	head := []byte("ref: refs/heads/" + branch + "\n")
+	if err := os.WriteFile(filepath.Join(repo, ".git", "HEAD"), head, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+func TestTerminalCarriesTheBranchItsProgramIsOn(t *testing.T) {
+	repo := gitRepo(t, "IS-2942")
+	pane := tmux.Pane{ID: "%9", Window: "@6", Command: "nvim", Name: "nvim", Path: repo}
+	if got := terminal(pane); got.Branch != "IS-2942" || got.Label != "nvim" {
+		t.Errorf("terminal() = label %q branch %q, want nvim on IS-2942", got.Label, got.Branch)
+	}
+}
+
+func TestTerminalLeavesTheBranchOffShellsAndSSH(t *testing.T) {
+	repo := gitRepo(t, "IS-2942")
+	for _, command := range []string{"fish", "ssh"} {
+		pane := tmux.Pane{ID: "%9", Window: "@6", Command: command, Name: command, Path: repo}
+		if got := terminal(pane); got.Branch != "" {
+			t.Errorf("terminal(%s).Branch = %q, want none", command, got.Branch)
+		}
 	}
 }
 

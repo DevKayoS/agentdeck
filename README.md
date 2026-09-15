@@ -28,8 +28,10 @@ other than Claude Code say which agent they belong to, so a Codex row reads
 Windows running no agent are listed too, in tmux window order, with the window
 number you would type to reach them — the deck lists everywhere you can land,
 not only the agents. A window is named after whatever it is running, so a
-window with `torre` in it says `torre`. Set `AGENTDECK_TERMINALS=0` to list
-agents alone.
+window with `torre` in it says `torre`. When that program runs inside a git
+repository the row leads with the branch, so an nvim on `IS-2942` reads
+`IS-2942 - nvim` and two checkouts side by side stay apart. Set
+`AGENTDECK_TERMINALS=0` to list agents alone.
 
 `▌` is where you are and `›` is what the keys will act on: scrolling the cursor
 never claims you moved.
