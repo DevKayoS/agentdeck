@@ -384,11 +384,12 @@ func merge(agents []state.Agent, panes []tmux.Pane) []state.Agent {
 // terminalPanes picks one pane per window to stand for it. A pane running a
 // real program beats an idle shell, since that program is what the window is
 // for; among equals the active pane wins. A window running nothing but the
-// sidebar has nowhere useful to jump to, so it yields none.
+// sidebar has nowhere useful to jump to, so it yields none, and neither does a
+// popup session: it floats over a window rather than being one.
 func terminalPanes(panes []tmux.Pane) []tmux.Pane {
 	chosen := make(map[string]tmux.Pane)
 	for _, pane := range panes {
-		if pane.IsSidebar() {
+		if pane.IsSidebar() || pane.InPopupSession() {
 			continue
 		}
 		if current, ok := chosen[pane.Window]; ok && !betterPane(pane, current) {

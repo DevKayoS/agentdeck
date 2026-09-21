@@ -121,8 +121,17 @@ fit_width() {
   [ "$have" = "$want" ] || tmux resize-pane -t "$pane" -x "$want"
 }
 
+# Popup sessions (agentdeck-hatch) float over a window that already has a
+# deck; a second one squeezed into the popup would only eat its width.
+in_popup_session() {
+  case "$(tmux display-message -p -t "$window" '#{session_name}')" in
+    hatch-* | scratch-*) return 0 ;; *) return 1 ;;
+  esac
+}
+
 case "$action" in
   ensure)
+    in_popup_session && exit 0
     if [ -z "$(sidebar_panes)" ]; then with_lock add_sidebar; fi
     ;;
   kill)

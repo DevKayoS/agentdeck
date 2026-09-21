@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Floating sessions over the window you are in: a Claude Code per directory,
+# or a scratch shell per directory. Closing the popup only detaches from it, so
+# the agent keeps working and the shell keeps running while you read code.
+#
+# Usage: agentdeck-hatch claude [directory] [client] [current-session]
+#        agentdeck-hatch shell  [directory] [client] [current-session]
+#        agentdeck-hatch attach <session> [client]
+#   claude   open (or reopen) the Claude Code popup for the directory
+#   shell    open (or reopen) the scratch shell popup for the directory
+#   attach   reopen an existing popup session, e.g. from the deck
+#
+# Pressing the same key from inside a popup closes it: when the current session
+# is already a popup session, `claude` and `shell` detach instead of opening.
+set -euo pipefail
+
+if [ -z "${TMUX:-}" ] && ! tmux info >/dev/null 2>&1; then
+  echo "agentdeck-hatch: precisa de um servidor tmux rodando" >&2
+  exit 1
+fi
+
+action=${1:-claude}
+width=${AGENTDECK_POPUP_WIDTH:-85%}
+height=${AGENTDECK_POPUP_HEIGHT:-85%}
+agent_cmd=${AGENTDECK_AGENT_CMD:-claude}
+
+is_popup_session() {
+  case "$1" in hatch-* | scratch-*) return 0 ;; *) return 1 ;; esac
+}
+
+# Session names end up inside a shell command handed to tmux, so only the
+# shape session_for produces is accepted.
+is_safe_name() {
+  [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]
+}
+
+current_client() {
+  tmux display-message -p '#{client_name}'
+}
+
+# One session per directory: the folder name keeps it readable in `tmux ls`,
+# and a hash of the full path keeps two folders with the same name apart.
+# tmux refuses '.' and ':' in session names, so anything unusual becomes '_'.
+session_for() {
+  local prefix=$1 dir=$2 base hash
+  base=$(printf '%s' "$(basename "$dir")" | tr -c 'A-Za-z0-9_-' '_')
+  hash=$(printf '%s' "$dir" | cksum | cut -d' ' -f1)
+  echo "$prefix-$base-${hash:0:6}"
+}
+
+ensure_session() {
+  local session=$1 dir=$2 cmd=${3:-}
+  tmux has-session -t "=$session" 2>/dev/null && return 0
+  if [ -n "$cmd" ]; then
+    tmux new-session -d -s "$session" -c "$dir" "$cmd"
+  else
+    tmux new-session -d -s "$session" -c "$dir"
+  fi
+  # The popup has its own border and title; a second status bar is noise.
+  tmux set-option -t "=$session:" status off
+}
+
+# The popup attaches a second client to this same server, so TMUX has to go:
+# tmux will not attach from inside itself otherwise. Without TMUX it would also
+# forget which server it is on, hence the explicit socket.
+popup() {
+  local session=$1 client=$2 dir title socket
+  dir=$(tmux display-message -p -t "=$session:" '#{pane_current_path}')
+  socket=$(tmux display-message -p '#{socket_path}')
+  title=" ${session%-*} "
+  tmux display-popup -c "$client" -E -w "$width" -h "$height" -d "$dir" -T "$title" \
+    "env -u TMUX tmux -S '$socket' attach-session -t '=$session'"
+}
+
+toggle() {
+  local prefix=$1 cmd=$2 dir=${3:-$PWD} client=${4:-} here=${5:-}
+  [ -n "$client" ] || client=$(current_client)
+  [ -n "$here" ] || here=$(tmux display-message -p '#{session_name}')
+  if is_popup_session "$here"; then
+    tmux detach-client -t "$client"
+    return 0
+  fi
+  local session
+  session=$(session_for "$prefix" "$dir")
+  ensure_session "$session" "$dir" "$cmd"
+  popup "$session" "$client"
+}
+
+case "$action" in
+  claude)
+    toggle hatch "$agent_cmd" "${2:-}" "${3:-}" "${4:-}"
+    ;;
+  shell)
+    toggle scratch "" "${2:-}" "${3:-}" "${4:-}"
+    ;;
+  attach)
+    session=${2:?agentdeck-hatch attach precisa do nome da sessao}
+    { is_popup_session "$session" && is_safe_name "$session"; } || { echo "agentdeck-hatch: $session nao e uma sessao de popup" >&2; exit 1; }
+    client=${3:-$(current_client)}
+    # The deck may itself be in a popup (Alt+a), and a client shows one popup
+    # at a time: let it close first, from the server so nothing waits on us.
+    # The server runs that with its own PATH, so hand it this script by path.
+    self=$0
+    case "$self" in */*) ;; *) self=$(command -v -- "$self") ;; esac
+    tmux run-shell -b "sleep 0.2; '$self' open '$session' '$client'"
+    ;;
+  open)
+    popup "${2:?}" "${3:?}"
+    ;;
+  *)
+    echo "agentdeck-hatch: acao desconhecida: $action" >&2
+    exit 1
+    ;;
+esac

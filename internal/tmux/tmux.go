@@ -13,6 +13,24 @@ import (
 // SidebarCommand is what a pane running the deck itself reports to tmux.
 const SidebarCommand = "agentdeck"
 
+// popupPrefixes name the sessions agentdeck-hatch opens in a popup: a Claude
+// Code per directory, or a scratch shell per directory. They float over a
+// window instead of being one, so the deck never lists them as a place to land.
+var popupPrefixes = []string{"hatch-", "scratch-"}
+
+// HatchCommand opens a popup session over the current window.
+const HatchCommand = "agentdeck-hatch"
+
+// IsPopupSession reports whether a session is one agentdeck-hatch opened.
+func IsPopupSession(name string) bool {
+	for _, prefix := range popupPrefixes {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // ErrNoServer is returned when tmux is not running or not on PATH.
 var ErrNoServer = errors.New("tmux server not reachable")
 
@@ -32,6 +50,11 @@ func Focus(pane string) error {
 	if pane == "" {
 		return nil
 	}
+	// A popup session is not somewhere the client can switch to: it only
+	// makes sense floating over the window you are in, so reopen the popup.
+	if session := sessionOf(pane); IsPopupSession(session) {
+		return openPopup(session)
+	}
 	if err := run("switch-client", "-t", pane); err != nil {
 		// switch-client fails when we are not attached to a client; inside a
 		// popup select-window is still the right move.
@@ -43,6 +66,26 @@ func Focus(pane string) error {
 		return err
 	}
 	return run("select-pane", "-t", pane)
+}
+
+func sessionOf(pane string) string {
+	out, err := exec.Command("tmux", "display-message", "-p", "-t", pane, "#{session_name}").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// openPopup hands the popup to agentdeck-hatch without waiting for it: the
+// popup lives as long as the user keeps it open, and the deck must not freeze
+// for that long.
+func openPopup(session string) error {
+	cmd := exec.Command(HatchCommand, "attach", session)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 // SetZoom makes a pane fill its window, or hands the window back. tmux only
@@ -129,6 +172,11 @@ type Pane struct {
 	// PID is the process tmux started in the pane, which is the root of the
 	// tree the deck searches when it wants to know what is actually running.
 	PID int
+}
+
+// InPopupSession reports whether the pane floats in an agentdeck-hatch popup.
+func (p Pane) InPopupSession() bool {
+	return IsPopupSession(p.Session)
 }
 
 // IsSidebar reports whether a pane is running the deck itself.

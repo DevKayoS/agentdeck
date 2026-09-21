@@ -17,6 +17,7 @@ mkdir -p "$bin_dir" "$conf_dir"
 install -m 0755 "$repo_dir/agentdeck" "$bin_dir/agentdeck"
 install -m 0755 "$repo_dir/scripts/agentdeck-window" "$bin_dir/agentdeck-window"
 install -m 0755 "$repo_dir/scripts/agentdeck-sidebar" "$bin_dir/agentdeck-sidebar"
+install -m 0755 "$repo_dir/scripts/agentdeck-hatch" "$bin_dir/agentdeck-hatch"
 install -m 0644 "$repo_dir/tmux/agentdeck.tmux.conf" "$conf_dir/agentdeck.tmux.conf"
 install -m 0755 "$repo_dir/hooks/agentdeck-hook.js" "$conf_dir/agentdeck-hook.js"
 

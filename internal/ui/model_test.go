@@ -408,3 +408,24 @@ func TestTerminalLabelKeepsNamingOtherPrograms(t *testing.T) {
 		t.Errorf("got %q, want torre", got)
 	}
 }
+
+func TestTerminalsSkipPopupSessions(t *testing.T) {
+	popups := []tmux.Pane{
+		{ID: "%7", Window: "@7", Session: "scratch-kayo-1a2b3c", Index: 1, Name: "fish", Active: true, Command: "fish", Path: "/home/kayo"},
+		{ID: "%8", Window: "@8", Session: "hatch-kayo-1a2b3c", Index: 1, Name: "claude", Active: true, Command: "claude", Path: "/home/kayo"},
+	}
+	if got := merge(nil, popups); len(got) != 0 {
+		t.Errorf("got %v, want no terminal rows for windows that live in a popup", got)
+	}
+}
+
+func TestAgentsInAPopupSessionStayListed(t *testing.T) {
+	popup := []tmux.Pane{{ID: "%8", Window: "@8", Session: "hatch-kayo-1a2b3c", Index: 1, Name: "claude", Active: true, Command: "claude", Path: "/home/kayo"}}
+	agents := []state.Agent{{SessionID: "a", Label: "flutuante", Tmux: state.Tmux{Pane: "%8"}}}
+
+	got := merge(agents, popup)
+
+	if len(got) != 1 || got[0].Label != "flutuante" {
+		t.Errorf("got %v, want the popup agent listed like any other", got)
+	}
+}
