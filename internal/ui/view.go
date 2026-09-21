@@ -112,7 +112,11 @@ func (m Model) column(width int) string {
 	b.WriteString("\n")
 	b.WriteString(m.styles.rule.Render(strings.Repeat("─", width)))
 	b.WriteString("\n\n")
-	b.WriteString(m.list(width))
+	if m.showKeys {
+		b.WriteString(m.keySheet(width))
+	} else {
+		b.WriteString(m.list(width))
+	}
 	b.WriteString("\n")
 	b.WriteString(m.footer(width))
 	return b.String()
@@ -423,7 +427,7 @@ func (m Model) confirmPrompt() string {
 
 // hints renders the key legend with the keys themselves picked out.
 func (m Model) hints(width int) string {
-	pairs := [][2]string{{"j/k", "mover"}, {"⏎", "focar"}, {"n", "novo"}, {"x", "matar"}, {"q", "sair"}}
+	pairs := [][2]string{{"j/k", "mover"}, {"⏎", "focar"}, {"n", "novo"}, {"x", "matar"}, {"?", "atalhos"}, {"q", "sair"}}
 	rendered := make([]string, 0, len(pairs))
 	for _, pair := range pairs {
 		rendered = append(rendered, m.styles.key.Render(pair[0])+m.styles.help.Render(" "+pair[1]))

@@ -23,6 +23,7 @@ action=${1:-claude}
 width=${AGENTDECK_POPUP_WIDTH:-85%}
 height=${AGENTDECK_POPUP_HEIGHT:-85%}
 agent_cmd=${AGENTDECK_AGENT_CMD:-claude}
+border=${AGENTDECK_POPUP_BORDER:-#d97757}
 
 is_popup_session() {
   case "$1" in hatch-* | scratch-*) return 0 ;; *) return 1 ;; esac
@@ -60,15 +61,24 @@ ensure_session() {
   tmux set-option -t "=$session:" status off
 }
 
+# The title sits in the top border: ╭─< Claude · agentdeck >───╮. tmux reads
+# it as a format, so a '#' in the folder name has to be doubled.
+title_for() {
+  local session=$1 dir=$2 kind folder
+  case "$session" in hatch-*) kind=Claude ;; *) kind=Shell ;; esac
+  folder=$(basename "$dir")
+  echo "< $kind · ${folder//#/##} >"
+}
+
 # The popup attaches a second client to this same server, so TMUX has to go:
 # tmux will not attach from inside itself otherwise. Without TMUX it would also
 # forget which server it is on, hence the explicit socket.
 popup() {
-  local session=$1 client=$2 dir title socket
+  local session=$1 client=$2 dir socket
   dir=$(tmux display-message -p -t "=$session:" '#{pane_current_path}')
   socket=$(tmux display-message -p '#{socket_path}')
-  title=" ${session%-*} "
-  tmux display-popup -c "$client" -E -w "$width" -h "$height" -d "$dir" -T "$title" \
+  tmux display-popup -c "$client" -E -w "$width" -h "$height" -d "$dir" \
+    -b rounded -S "fg=$border" -T "$(title_for "$session" "$dir")" \
     "env -u TMUX tmux -S '$socket' attach-session -t '=$session'"
 }
 

@@ -66,7 +66,9 @@ type Model struct {
 	previewPane string
 	// zoomed records that the deck took the window over to show a preview, so
 	// it knows to hand it back on the way out.
-	zoomed   bool
+	zoomed bool
+	// showKeys swaps the agent list for the tmux shortcuts, until ? or q.
+	showKeys bool
 	quitting bool
 	spinning bool
 	styles   styles
@@ -168,7 +170,17 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.confirmX {
 		return m.onConfirmKey(msg)
 	}
+	if m.showKeys {
+		switch msg.String() {
+		case "?", "q", "esc":
+			m.showKeys = false
+			return m, nil
+		}
+	}
 	switch msg.String() {
+	case "?":
+		m.showKeys = !m.showKeys
+		return m, nil
 	case "q", "ctrl+c", "esc":
 		m = m.unzoom()
 		m.quitting = true
