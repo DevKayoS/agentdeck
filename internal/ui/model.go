@@ -66,7 +66,9 @@ type Model struct {
 	previewPane string
 	// zoomed records that the deck took the window over to show a preview, so
 	// it knows to hand it back on the way out.
-	zoomed   bool
+	zoomed bool
+	// showKeys swaps the agent list for the tmux shortcuts, until ? or q.
+	showKeys bool
 	quitting bool
 	spinning bool
 	styles   styles
@@ -168,7 +170,17 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.confirmX {
 		return m.onConfirmKey(msg)
 	}
+	if m.showKeys {
+		switch msg.String() {
+		case "?", "q", "esc":
+			m.showKeys = false
+			return m, nil
+		}
+	}
 	switch msg.String() {
+	case "?":
+		m.showKeys = !m.showKeys
+		return m, nil
 	case "q", "ctrl+c", "esc":
 		m = m.unzoom()
 		m.quitting = true
@@ -384,11 +396,12 @@ func merge(agents []state.Agent, panes []tmux.Pane) []state.Agent {
 // terminalPanes picks one pane per window to stand for it. A pane running a
 // real program beats an idle shell, since that program is what the window is
 // for; among equals the active pane wins. A window running nothing but the
-// sidebar has nowhere useful to jump to, so it yields none.
+// sidebar has nowhere useful to jump to, so it yields none, and neither does a
+// popup session: it floats over a window rather than being one.
 func terminalPanes(panes []tmux.Pane) []tmux.Pane {
 	chosen := make(map[string]tmux.Pane)
 	for _, pane := range panes {
-		if pane.IsSidebar() {
+		if pane.IsSidebar() || pane.InPopupSession() {
 			continue
 		}
 		if current, ok := chosen[pane.Window]; ok && !betterPane(pane, current) {

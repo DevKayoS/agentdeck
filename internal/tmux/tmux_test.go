@@ -50,3 +50,19 @@ func TestASidebarIsFoundEvenBehindTheLoginShell(t *testing.T) {
 		t.Error("a plain shell is not a sidebar")
 	}
 }
+
+func TestPopupSessionsAreRecognisedByName(t *testing.T) {
+	for _, name := range []string{"hatch-agentdeck-1a2b3c", "scratch-torre-9f8e7d"} {
+		if !IsPopupSession(name) {
+			t.Errorf("%q is a popup session", name)
+		}
+	}
+	for _, name := range []string{"0", "main", "hatchery", ""} {
+		if IsPopupSession(name) {
+			t.Errorf("%q is an ordinary session", name)
+		}
+	}
+	if !(Pane{Session: "scratch-x-1"}).InPopupSession() {
+		t.Error("a pane in a scratch session lives in a popup")
+	}
+}

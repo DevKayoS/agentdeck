@@ -87,8 +87,8 @@ cd agentdeck
 ./install.sh
 ```
 
-That builds `agentdeck`, installs `agentdeck` and `agentdeck-window` into
-`~/.local/bin`, and copies the tmux config and hook into `~/.config/agentdeck`.
+That builds `agentdeck`, installs `agentdeck`, `agentdeck-window`,
+`agentdeck-sidebar` and `agentdeck-hatch` into `~/.local/bin`, and copies the tmux config and hook into `~/.config/agentdeck`.
 
 Then wire up the two ends.
 
@@ -133,6 +133,7 @@ Inside the sidebar:
 | Key | Action |
 | --- | --- |
 | `j` / `k` | move |
+| `?` | list the tmux shortcuts below, in place of the agents |
 | `Enter` | focus that agent's pane |
 | `x` | kill that pane, and its window when only the deck would be left |
 | `n` | run `$AGENTDECK_NEW_CMD` |
@@ -151,6 +152,30 @@ In tmux, with no prefix:
 | `Alt+s` | hide or bring back this window's sidebar |
 | `Alt+h` / `Alt+l` | sidebar / agent |
 | `Alt+o` | toggle back to the last pane |
+| `Alt+c` | Claude Code in a popup for this directory — again to close |
+| `Alt+e` | scratch shell in a popup for this directory — again to close |
+| `Alt+\` / `Alt+-` | split side by side / stacked, in this directory |
+| `Alt+x` | close the current pane (asks first) |
+
+The window manager sees `Alt` before the terminal does, so any of these it
+binds never reach tmux. Free them there first: in GlazeWM that means dropping
+`alt+j/k/l/o` and `alt+1..9` from `keybindings`, and on i3, sway or Hyprland
+moving their `$mod` off `Alt` (or unbinding the same keys).
+
+### Popups
+
+`Alt+c` floats a Claude Code over the window you are in, the way
+[tmux-claude-hatch](https://github.com/craftzdog/tmux-claude-hatch) does: open
+it, hand it the work, close it and go back to the code. There is one per
+directory, kept in a tmux session named `hatch-<folder>-<hash>`, so closing the
+popup only detaches — the agent keeps working, its row stays on the deck with
+the usual marker, and `Alt+c` from the same directory brings it back. `Enter`
+on that row, from the sidebar or the `Alt+a` picker, reopens the popup instead
+of switching to the session.
+
+`Alt+e` does the same with a plain shell (`scratch-<folder>-<hash>`), for the
+build or test you want to watch while reading code. Popup sessions are never
+listed as terminals and never get a sidebar of their own.
 
 Every new window gets a deck: the installed tmux config sets an
 `after-new-window` hook that calls `agentdeck-sidebar ensure`, which is a no-op
@@ -179,7 +204,10 @@ agentdeck list          # current state as JSON
 | --- | --- | --- |
 | `AGENTDECK_DIR` | XDG data dir | where records live |
 | `AGENTDECK_NEW_CMD` | `tmux new-window -c "$PWD"` | command bound to `n`, set by the tmux config |
-| `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window` launches |
+| `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window` and `Alt+c` launch |
+| `AGENTDECK_POPUP_WIDTH` | `85%` | width of the `Alt+c` / `Alt+e` popups (`setenv -g` in tmux) |
+| `AGENTDECK_POPUP_BORDER` | `#d97757` | border colour of the popups (`setenv -g` in tmux) |
+| `AGENTDECK_POPUP_HEIGHT` | `85%` | height of the `Alt+c` / `Alt+e` popups (`setenv -g` in tmux) |
 | `AGENTDECK_SIDEBAR_WIDTH` | `30` | sidebar columns until you resize one |
 | `AGENTDECK_NOTIFY` | `1` | set to `0` to silence notifications |
 | `AGENTDECK_TERMINALS` | `1` | set to `0` to hide windows with no agent |

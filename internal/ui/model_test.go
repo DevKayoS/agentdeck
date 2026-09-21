@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -406,5 +407,46 @@ func TestTerminalLabelKeepsNamingOtherPrograms(t *testing.T) {
 	pane := tmux.Pane{ID: "%9", Command: "torre", Name: "fish", Path: "/home/kayo/torre"}
 	if got := terminalLabel(pane, ""); got != "torre" {
 		t.Errorf("got %q, want torre", got)
+	}
+}
+
+func TestTerminalsSkipPopupSessions(t *testing.T) {
+	popups := []tmux.Pane{
+		{ID: "%7", Window: "@7", Session: "scratch-kayo-1a2b3c", Index: 1, Name: "fish", Active: true, Command: "fish", Path: "/home/kayo"},
+		{ID: "%8", Window: "@8", Session: "hatch-kayo-1a2b3c", Index: 1, Name: "claude", Active: true, Command: "claude", Path: "/home/kayo"},
+	}
+	if got := merge(nil, popups); len(got) != 0 {
+		t.Errorf("got %v, want no terminal rows for windows that live in a popup", got)
+	}
+}
+
+func TestAgentsInAPopupSessionStayListed(t *testing.T) {
+	popup := []tmux.Pane{{ID: "%8", Window: "@8", Session: "hatch-kayo-1a2b3c", Index: 1, Name: "claude", Active: true, Command: "claude", Path: "/home/kayo"}}
+	agents := []state.Agent{{SessionID: "a", Label: "flutuante", Tmux: state.Tmux{Pane: "%8"}}}
+
+	got := merge(agents, popup)
+
+	if len(got) != 1 || got[0].Label != "flutuante" {
+		t.Errorf("got %v, want the popup agent listed like any other", got)
+	}
+}
+
+func TestQuestionMarkTogglesTheKeySheet(t *testing.T) {
+	m := press(modelWithAgents(1), "?")
+	if !m.showKeys {
+		t.Fatal("? must open the key sheet")
+	}
+	if got := m.View(); !strings.Contains(got, "Alt+c") || !strings.Contains(got, "Alt+\\") {
+		t.Errorf("view = %q, want the tmux shortcuts listed", got)
+	}
+	if m = press(m, "?"); m.showKeys {
+		t.Error("? again must close the key sheet")
+	}
+}
+
+func TestQuitClosesTheKeySheetBeforeTheDeck(t *testing.T) {
+	m := press(press(modelWithAgents(1), "?"), "q")
+	if m.showKeys || m.quitting {
+		t.Errorf("showKeys=%v quitting=%v, want the sheet closed and the deck still up", m.showKeys, m.quitting)
 	}
 }
