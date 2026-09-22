@@ -436,7 +436,7 @@ func TestQuestionMarkTogglesTheKeySheet(t *testing.T) {
 	if !m.showKeys {
 		t.Fatal("? must open the key sheet")
 	}
-	if got := m.View(); !strings.Contains(got, "Alt+c") || !strings.Contains(got, "Alt+\\") {
+	if got := m.View(); !strings.Contains(got, "Alt+c") || !strings.Contains(got, "Alt+v") {
 		t.Errorf("view = %q, want the tmux shortcuts listed", got)
 	}
 	if m = press(m, "?"); m.showKeys {

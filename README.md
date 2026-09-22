@@ -154,7 +154,7 @@ In tmux, with no prefix:
 | `Alt+o` | toggle back to the last pane |
 | `Alt+c` | Claude Code in a popup for this directory — again to close |
 | `Alt+e` | scratch shell in a popup for this directory — again to close |
-| `Alt+\` / `Alt+-` | split side by side / stacked, in this directory |
+| `Alt+v` / `Alt+g` | split side by side / stacked, in this directory |
 | `Alt+x` | close the current pane (asks first) |
 
 The window manager sees `Alt` before the terminal does, so any of these it

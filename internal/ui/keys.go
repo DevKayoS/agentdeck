@@ -7,8 +7,8 @@ import "strings"
 var shortcuts = [][2]string{
 	{"Alt+c", "claude flutuante"},
 	{"Alt+e", "terminal flutuante"},
-	{"Alt+\\", "split ao lado"},
-	{"Alt+-", "split embaixo"},
+	{"Alt+v", "split ao lado"},
+	{"Alt+g", "split embaixo"},
 	{"Alt+x", "fechar pane"},
 	{"Alt+a", "picker"},
 	{"Alt+n", "janela de agente"},
