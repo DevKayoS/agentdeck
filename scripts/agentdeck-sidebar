@@ -129,9 +129,17 @@ in_popup_session() {
   esac
 }
 
+# Windows opened with Alt+n are plain terminals: the binding marks them bare so
+# the after-new-window hook leaves them alone. Alt+b or Alt+s still add a deck
+# on purpose.
+bare_window() {
+  [ "$(tmux show-options -wqv -t "$window" @agentdeck-bare)" = on ]
+}
+
 case "$action" in
   ensure)
     in_popup_session && exit 0
+    bare_window && exit 0
     if [ -z "$(sidebar_panes)" ]; then with_lock add_sidebar; fi
     ;;
   kill)

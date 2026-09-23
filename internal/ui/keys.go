@@ -11,7 +11,7 @@ var shortcuts = [][2]string{
 	{"Alt+g", "split embaixo"},
 	{"Alt+x", "fechar pane"},
 	{"Alt+a", "picker"},
-	{"Alt+n", "janela de agente"},
+	{"Alt+n", "nova janela (terminal)"},
 	{"Alt+j/k", "próxima/anterior"},
 	{"Alt+1-9", "ir pra janela"},
 	{"Alt+h/l", "sidebar/agente"},

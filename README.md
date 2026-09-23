@@ -147,7 +147,7 @@ In tmux, with no prefix:
 | `Alt+j` / `Alt+k` | previous / next agent |
 | `Alt+1` … `Alt+9` | jump to agent N |
 | `Alt+a` | floating agent picker |
-| `Alt+n` | new agent window (`[sidebar｜claude]`) |
+| `Alt+n` | new plain terminal window in this directory (no sidebar) |
 | `Alt+b` | add a sidebar to the current window |
 | `Alt+s` | hide or bring back this window's sidebar |
 | `Alt+h` / `Alt+l` | sidebar / agent |
