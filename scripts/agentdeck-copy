@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Copies stdin to the system clipboard. tmux runs it as copy-command, so a
+# selection reaches the clipboard even from the Alt+c / Alt+e popups, where
+# OSC 52 never makes it out to the terminal.
+#
+# Usage: printf 'texto' | agentdeck-copy
+set -euo pipefail
+
+# clip.exe reads the ANSI code page unless it gets UTF-16, so accents would
+# come out garbled without the conversion.
+if command -v clip.exe >/dev/null 2>&1; then
+  iconv -f utf-8 -t utf-16le | clip.exe
+elif command -v pbcopy >/dev/null 2>&1; then
+  pbcopy
+elif [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
+  wl-copy
+elif command -v xclip >/dev/null 2>&1; then
+  xclip -selection clipboard
+elif command -v xsel >/dev/null 2>&1; then
+  xsel --clipboard --input
+else
+  echo "agentdeck-copy: nenhum clipboard encontrado (clip.exe, pbcopy, wl-copy, xclip, xsel)" >&2
+  exit 1
+fi

@@ -156,6 +156,7 @@ In tmux, with no prefix:
 | `Alt+e` | scratch shell in a popup for this directory — again to close |
 | `Alt+v` / `Alt+g` | split side by side / stacked, in this directory |
 | `Alt+x` | close the current pane (asks first) |
+| drag + `Ctrl+c` | copy the mouse selection to the system clipboard (also inside the popups) |
 
 The window manager sees `Alt` before the terminal does, so any of these it
 binds never reach tmux. Free them there first: in GlazeWM that means dropping
