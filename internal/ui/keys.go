@@ -16,7 +16,7 @@ var shortcuts = [][2]string{
 	{"Alt+1-9", "ir pra janela"},
 	{"Alt+h/l", "sidebar/agente"},
 	{"Alt+o", "último pane"},
-	{"Alt+s", "esconder sidebar"},
+	{"Alt+s", "sidebar em todas as janelas"},
 }
 
 // keySheet lists the shortcuts in place of the agents, one per line, with the

@@ -217,47 +217,91 @@ func (m Model) header(width int) string {
 // that separates it from the next.
 const rowLines = 3
 
+// listChrome is every line of the column that is not the list: the header, its
+// rule and a blank above the list; a blank, the footer rule and three lines of
+// hints below it.
+const listChrome = 8
+
 func (m Model) list(width int) string {
 	if len(m.agents) == 0 {
 		return m.styles.empty.Render(truncate("nenhum terminal aberto", width)) + "\n"
 	}
 	now := time.Now()
 	first, last := m.window()
-	rows := make([]string, 0, last-first)
+	var b strings.Builder
 	for i := first; i < last; i++ {
-		rows = append(rows, m.row(m.agents[i], i == m.cursor, i == m.current, width, now))
+		if i > first {
+			// A blank line between agents keeps the column readable at a glance.
+			b.WriteString("\n\n")
+		}
+		if m.startsGroup(i, first) {
+			b.WriteString(m.groupHeader(i, width))
+			b.WriteString("\n")
+		}
+		b.WriteString(m.row(m.agents[i], i == m.cursor, i == m.current, width, now))
 	}
-	// A blank line between agents keeps the column readable at a glance.
-	return strings.Join(rows, "\n\n") + "\n"
+	return b.String() + "\n"
+}
+
+// groupHeader names the window the rows below it live in, ruled out to the
+// edge so the groups read as sections. The window the deck sits in is lit up,
+// the same way its row carries the "aqui" tag.
+func (m Model) groupHeader(i, width int) string {
+	title := truncate(m.groupTitle(i), width-2)
+	style := m.styles.header
+	if m.inOwnWindow(i) {
+		style = m.styles.tag
+	}
+	fill := width - lipgloss.Width(title) - 1
+	if fill < 0 {
+		fill = 0
+	}
+	return style.Render(title) + " " + m.styles.rule.Render(strings.Repeat("─", fill))
 }
 
 // window is the slice of agents that fits on screen, scrolled so the cursor is
 // always inside it. A deck with more windows than rows is the normal case once
 // plain terminals are listed, so the list has to move rather than overflow.
+// The slice grows out from the cursor one row at a time, below then above, so
+// the cursor ends up near the middle of whatever fits.
 func (m Model) window() (first, last int) {
-	fit := m.rowsThatFit()
-	if len(m.agents) <= fit {
-		return 0, len(m.agents)
+	n, budget := len(m.agents), m.listBudget()
+	if m.linesFor(0, n) <= budget {
+		return 0, n
 	}
-	first = m.cursor - fit/2
-	if first < 0 {
-		first = 0
+	first, last = clamp(m.cursor, 0, n-1), clamp(m.cursor, 0, n-1)+1
+	for {
+		grew := false
+		if last < n && m.linesFor(first, last+1) <= budget {
+			last, grew = last+1, true
+		}
+		if first > 0 && m.linesFor(first-1, last) <= budget {
+			first, grew = first-1, true
+		}
+		if !grew {
+			return first, last
+		}
 	}
-	if first+fit > len(m.agents) {
-		first = len(m.agents) - fit
-	}
-	return first, first + fit
 }
 
-// rowsThatFit is how many agents the list can show between the header and the
-// footer. The deck renders 3n+chrome lines for n agents, so this inverts that.
-func (m Model) rowsThatFit() int {
-	const chrome = 6 // header, its rule, two blank lines, the footer rule and hints
-	fit := (m.height - chrome) / rowLines
-	if fit < 1 {
-		return 1
+// linesFor is how many lines rows [first, last) take on screen: every row and
+// the blank after it, less the last blank, plus a line per group heading.
+func (m Model) linesFor(first, last int) int {
+	if last <= first {
+		return 0
 	}
-	return fit
+	lines := (last-first)*rowLines - 1
+	for i := first; i < last; i++ {
+		if m.startsGroup(i, first) {
+			lines++
+		}
+	}
+	return lines
+}
+
+// listBudget is how many lines the list can use between header and footer.
+func (m Model) listBudget() int {
+	return m.height - listChrome
 }
 
 // row renders one agent as two lines: marker plus label, then its context. The

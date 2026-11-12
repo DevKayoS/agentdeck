@@ -33,6 +33,12 @@ repository the row leads with the branch, so an nvim on `IS-2942` reads
 `IS-2942 - nvim` and two checkouts side by side stay apart. Set
 `AGENTDECK_TERMINALS=0` to list agents alone.
 
+Rows are grouped by tmux window, each group headed by the window number and
+name as the status bar shows them (`1 · torre`), so four agents split across
+one window read as one workspace. A window still named after its shell is
+headed by its folder instead, the session leads when more than one is running,
+and the window the deck sits in has its heading lit.
+
 `▌` is where you are and `›` is what the keys will act on: scrolling the cursor
 never claims you moved.
 
@@ -149,7 +155,7 @@ In tmux, with no prefix:
 | `Alt+a` | floating agent picker |
 | `Alt+n` | new plain terminal window in this directory (no sidebar) |
 | `Alt+b` | add a sidebar to the current window |
-| `Alt+s` | hide or bring back this window's sidebar |
+| `Alt+s` | hide or bring back the sidebar in every window at once |
 | `Alt+h` / `Alt+l` | sidebar / agent |
 | `Alt+o` | toggle back to the last pane |
 | `Alt+c` | Claude Code in a popup for this directory — again to close |
@@ -180,7 +186,10 @@ listed as terminals and never get a sidebar of their own.
 
 Every new window gets a deck: the installed tmux config sets an
 `after-new-window` hook that calls `agentdeck-sidebar ensure`, which is a no-op
-when the window already has one. `Alt+s` toggles it off and back on.
+when the window already has one. `Alt+s` toggles it off and back on for the
+whole server, not just the window you are in: hidden, it leaves every window and
+new windows open without one; shown, it comes back in every window, `Alt+n`
+ones included. The choice lives in the tmux option `@agentdeck-sidebar-hidden`.
 
 Resize a sidebar — drag its border, or `resize-pane` from the keyboard — and
 that width becomes the width of every sidebar: new windows open with it, and

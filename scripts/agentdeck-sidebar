@@ -2,8 +2,10 @@
 # Keeps exactly one agentdeck sidebar in a tmux window.
 #
 # Usage: agentdeck-sidebar [ensure|toggle|kill|reload|remember|fit] [window]
-#   ensure    add a sidebar unless the window already has one (idempotent)
-#   toggle    remove the sidebar when there is one, add it otherwise
+#   ensure    add a sidebar unless the window already has one (idempotent),
+#             or the sidebars are switched off server-wide
+#   toggle    switch the sidebars off in every window when this one has one,
+#             and back on in every window otherwise
 #   kill      remove the sidebar, if any
 #   reload    restart every sidebar in the server, picking up a new binary
 #   remember  keep this window's sidebar width as the width for every sidebar
@@ -12,6 +14,10 @@
 #
 # `ensure` is what the after-new-window hook calls, so every window you open
 # comes with a deck instead of you having to remember to add one.
+#
+# The sidebar belongs to the whole tmux server rather than to one window:
+# `toggle` hides or shows it everywhere at once, and the choice is kept in a
+# server-wide option so windows opened while it is hidden stay without one.
 #
 # Every window has its own sidebar pane, so a width dragged in one window would
 # otherwise be lost the moment you moved to the next. `remember` runs after you
@@ -31,6 +37,11 @@ window=${2:-}
 # option, so it outlives any one deck; before that, the configured default.
 width_option=@agentdeck-sidebar-width
 default_width=${AGENTDECK_SIDEBAR_WIDTH:-30}
+hidden_option=@agentdeck-sidebar-hidden
+
+sidebars_hidden() {
+  [ "$(tmux show-options -gqv "$hidden_option")" = on ]
+}
 
 remembered_width() {
   local width
@@ -60,7 +71,7 @@ with_lock() {
     [ "$waited" -gt 50 ] && break
     sleep 0.1
   done
-  trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+  trap "rmdir '$lock' 2>/dev/null || true" EXIT
   "$@"
   rmdir "$lock" 2>/dev/null || true
   trap - EXIT
@@ -79,9 +90,11 @@ add_sidebar() {
   if [ -n "$(sidebar_panes)" ]; then return 0; fi
   local path
   path=$(tmux display-message -p -t "$window" '#{pane_current_path}')
-  tmux split-window -hb -l "$(remembered_width)" -t "$window" -c "$path" "agentdeck"
-  # Leave the user where they were: the deck is scenery, not the destination.
-  tmux select-pane -t "$window" -R
+  # -f spans the whole window height and sits at its left edge, rather than
+  # beside whichever pane happens to be active in a window of splits.
+  # -d leaves the user where they were: the deck is scenery, not the
+  # destination, and a toggle reaching every window must not drag focus along.
+  tmux split-window -d -f -hb -l "$(remembered_width)" -t "$window" -c "$path" "agentdeck"
 }
 
 remove_sidebar() {
@@ -136,17 +149,48 @@ bare_window() {
   [ "$(tmux show-options -wqv -t "$window" @agentdeck-bare)" = on ]
 }
 
+# Every window the sidebar can live in, popup sessions aside.
+all_windows() {
+  tmux list-windows -a -F '#{window_id} #{session_name}' |
+    awk '$2 !~ /^(hatch|scratch)-/ { print $1 }'
+}
+
+hide_everywhere() {
+  tmux set-option -g "$hidden_option" on
+  for w in $(all_windows); do
+    window=$w
+    remove_sidebar
+  done
+}
+
+# Showing it again reaches every window, Alt+n ones included: bringing the deck
+# back is a request for it everywhere, and the window you are in comes last so
+# focus is left where you were.
+show_everywhere() {
+  local here=$window
+  tmux set-option -gu "$hidden_option"
+  for w in $(all_windows); do
+    [ "$w" = "$here" ] && continue
+    window=$w
+    [ -z "$(sidebar_panes)" ] && with_lock add_sidebar
+  done
+  window=$here
+  in_popup_session || { [ -z "$(sidebar_panes)" ] && with_lock add_sidebar; }
+  return 0
+}
+
 case "$action" in
   ensure)
     in_popup_session && exit 0
     bare_window && exit 0
+    sidebars_hidden && exit 0
     if [ -z "$(sidebar_panes)" ]; then with_lock add_sidebar; fi
     ;;
   kill)
     remove_sidebar
     ;;
   toggle)
-    if [ -n "$(sidebar_panes)" ]; then remove_sidebar; else with_lock add_sidebar; fi
+    if [ -n "$(sidebar_panes)" ]; then hide_everywhere; else show_everywhere; fi
     ;;
   remember)
     remember_width

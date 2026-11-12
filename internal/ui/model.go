@@ -33,6 +33,8 @@ const (
 type pollMsg struct {
 	agents  []state.Agent
 	windows map[string]string
+	// titles names each window the rows are grouped under, by window id.
+	titles map[string]string
 }
 type spinMsg struct{}
 type previewMsg struct {
@@ -60,6 +62,10 @@ type Model struct {
 	cursorPinned bool
 	popup        bool
 	newCmd       string
+	// windows maps every pane to its tmux window and titles names those
+	// windows, which is what the list is grouped by.
+	windows map[string]string
+	titles  map[string]string
 	// preview holds the captured screen of the pane under the cursor, shown
 	// only when the deck is wide enough to have somewhere to put it.
 	preview     []string
@@ -106,8 +112,13 @@ func poll(interval time.Duration, withTmux bool) tea.Cmd {
 		agents = live(agents, panes)
 		if showTerminals() {
 			agents = merge(agents, panes)
+		} else {
+			// Rows are grouped by window, so they have to arrive in window
+			// order even when no terminal is merged in between them.
+			agents = append([]state.Agent(nil), agents...)
+			sortRows(agents, tmux.PaneWindows(panes), panes)
 		}
-		return pollMsg{agents: agents, windows: tmux.PaneWindows(panes)}
+		return pollMsg{agents: agents, windows: tmux.PaneWindows(panes), titles: windowTitles(panes)}
 	})
 }
 
@@ -137,6 +148,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, spin()
 	case pollMsg:
 		m.agents = msg.agents
+		m.windows, m.titles = msg.windows, msg.titles
 		m.current = currentIndex(m.agents, msg.windows, m.selfPane)
 		if !m.cursorPinned && m.current >= 0 {
 			m.cursor = m.current
@@ -367,30 +379,54 @@ func showTerminals() bool {
 	return os.Getenv("AGENTDECK_TERMINALS") != "0"
 }
 
-// merge lays the agents out in tmux window order and fills the gaps with the
-// windows that hold no agent, so the deck lists every place you can land in,
-// not only the ones running Claude Code. Agents with no pane keep the tail of
-// the list, since there is no window to sort them by.
+// merge lays the agents out in tmux window order and fills in the panes that
+// hold no agent record, so the deck lists every place you can land in, not
+// only the ones running Claude Code. Every pane running a program gets a row
+// of its own, so a window split four ways between agents lists all four even
+// when one of them never wrote a record. An idle shell only stands in for a
+// window that would otherwise have no row at all. Agents with no pane keep the
+// tail of the list, since there is no window to sort them by.
 func merge(agents []state.Agent, panes []tmux.Pane) []state.Agent {
 	windows := tmux.PaneWindows(panes)
-	taken := make(map[string]bool, len(agents))
+	covered := make(map[string]bool, len(agents))
+	listed := make(map[string]bool, len(agents))
 	for _, agent := range agents {
+		covered[agent.Tmux.Pane] = true
 		if window := windows[agent.Tmux.Pane]; window != "" {
-			taken[window] = true
+			listed[window] = true
 		}
 	}
 
 	rows := append([]state.Agent(nil), agents...)
-	for _, pane := range terminalPanes(panes) {
-		if taken[pane.Window] {
+	for _, pane := range listable(panes) {
+		if covered[pane.ID] || !working(pane) {
 			continue
 		}
-		taken[pane.Window] = true
+		listed[pane.Window] = true
+		rows = append(rows, terminal(pane))
+	}
+	for _, pane := range terminalPanes(panes) {
+		if listed[pane.Window] {
+			continue
+		}
+		listed[pane.Window] = true
 		rows = append(rows, terminal(pane))
 	}
 
 	sortRows(rows, windows, panes)
 	return rows
+}
+
+// listable is every pane the deck could send you to: not the deck itself, and
+// not a popup session floating over a window.
+func listable(panes []tmux.Pane) []tmux.Pane {
+	kept := make([]tmux.Pane, 0, len(panes))
+	for _, pane := range panes {
+		if !pane.IsSidebar() && !pane.InPopupSession() {
+			kept = append(kept, pane)
+		}
+	}
+	return kept
 }
 
 // terminalPanes picks one pane per window to stand for it. A pane running a
@@ -400,10 +436,7 @@ func merge(agents []state.Agent, panes []tmux.Pane) []state.Agent {
 // popup session: it floats over a window rather than being one.
 func terminalPanes(panes []tmux.Pane) []tmux.Pane {
 	chosen := make(map[string]tmux.Pane)
-	for _, pane := range panes {
-		if pane.IsSidebar() || pane.InPopupSession() {
-			continue
-		}
+	for _, pane := range listable(panes) {
 		if current, ok := chosen[pane.Window]; ok && !betterPane(pane, current) {
 			continue
 		}
@@ -476,12 +509,15 @@ func terminal(pane tmux.Pane) state.Agent {
 	}
 }
 
-// sortRows orders the list the way tmux orders its windows, so the sidebar
-// reads like the window bar it sits next to.
+// sortRows orders the list the way tmux orders its windows, and each window's
+// rows the way tmux orders its panes, so the sidebar reads like the window bar
+// it sits next to.
 func sortRows(rows []state.Agent, windows map[string]string, panes []tmux.Pane) {
 	place := make(map[string]tmux.Pane, len(panes))
-	for _, pane := range panes {
+	order := make(map[string]int, len(panes))
+	for i, pane := range panes {
 		place[pane.Window] = pane
+		order[pane.ID] = i
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		left, leftOK := place[windows[rows[i].Tmux.Pane]]
@@ -493,8 +529,11 @@ func sortRows(rows []state.Agent, windows map[string]string, panes []tmux.Pane) 
 			return rows[i].StartedAt < rows[j].StartedAt
 		case left.Session != right.Session:
 			return left.Session < right.Session
-		default:
+		case left.Index != right.Index:
 			return left.Index < right.Index
+		default:
+			// Inside a window, rows follow tmux's own pane order.
+			return order[rows[i].Tmux.Pane] < order[rows[j].Tmux.Pane]
 		}
 	})
 }
