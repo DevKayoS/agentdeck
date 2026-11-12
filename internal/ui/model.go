@@ -35,6 +35,7 @@ type pollMsg struct {
 	windows map[string]string
 	// titles names each window the rows are grouped under, by window id.
 	titles map[string]string
+	usage  usageState
 }
 type spinMsg struct{}
 type previewMsg struct {
@@ -78,14 +79,19 @@ type Model struct {
 	quitting bool
 	spinning bool
 	styles   styles
+	palette  theme.Palette
+	// usage is torre's quota snapshot, shown pinned to the bottom of the deck.
+	usage usageState
 }
 
 // New builds a sidebar model. It reads the environment once so the render loop
 // stays free of side effects.
 func New() Model {
+	palette := theme.Load()
 	return Model{
 		current:  -1,
-		styles:   newStyles(theme.Load()),
+		styles:   newStyles(palette),
+		palette:  palette,
 		hasTmux:  tmux.Available(),
 		selfPane: tmux.CurrentPane(),
 		popup:    tmux.InPopup(),
@@ -118,7 +124,12 @@ func poll(interval time.Duration, withTmux bool) tea.Cmd {
 			agents = append([]state.Agent(nil), agents...)
 			sortRows(agents, tmux.PaneWindows(panes), panes)
 		}
-		return pollMsg{agents: agents, windows: tmux.PaneWindows(panes), titles: windowTitles(panes)}
+		return pollMsg{
+			agents:  agents,
+			windows: tmux.PaneWindows(panes),
+			titles:  windowTitles(panes),
+			usage:   loadUsage(),
+		}
 	})
 }
 
@@ -149,6 +160,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pollMsg:
 		m.agents = msg.agents
 		m.windows, m.titles = msg.windows, msg.titles
+		m.usage = msg.usage
 		m.current = currentIndex(m.agents, msg.windows, m.selfPane)
 		if !m.cursorPinned && m.current >= 0 {
 			m.cursor = m.current

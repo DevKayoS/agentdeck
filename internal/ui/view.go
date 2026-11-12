@@ -119,7 +119,21 @@ func (m Model) column(width int) string {
 	}
 	b.WriteString("\n")
 	b.WriteString(m.footer(width))
-	return b.String()
+	return m.withUsage(b.String(), width)
+}
+
+// withUsage pins the usage block to the bottom of the column, padding the gap
+// between the footer and it so it stays put as the list grows and shrinks.
+func (m Model) withUsage(top string, width int) string {
+	if m.usageReserve() == 0 {
+		return top
+	}
+	block := m.usageBlock(width, time.Now())
+	blank := m.height - (strings.Count(top, "\n") + 1) - len(block)
+	if blank < 1 {
+		blank = 1
+	}
+	return top + strings.Repeat("\n", blank+1) + strings.Join(block, "\n")
 }
 
 // previewing reports whether the deck is wide enough to show a pane beside the
@@ -301,7 +315,7 @@ func (m Model) linesFor(first, last int) int {
 
 // listBudget is how many lines the list can use between header and footer.
 func (m Model) listBudget() int {
-	return m.height - listChrome
+	return m.height - listChrome - m.usageReserve()
 }
 
 // row renders one agent as two lines: marker plus label, then its context. The

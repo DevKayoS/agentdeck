@@ -33,6 +33,14 @@ repository the row leads with the branch, so an nvim on `IS-2942` reads
 `IS-2942 - nvim` and two checkouts side by side stay apart. Set
 `AGENTDECK_TERMINALS=0` to list agents alone.
 
+At the bottom of the deck sits your Claude Code quota, the same reading as
+[torre](https://github.com/DevKayoS/torre)'s USAGE panel: one line per window
+(5h session, 7d) with a bar, the share spent and when it renews. `┃` in the bar
+is where usage would be if the quota were spent evenly; a bar past it runs out
+early. The numbers come from the snapshot `torre statusline` writes on every
+message (`~/.cache/torre/claude-usage.json`), so the deck never calls the API;
+without that file the block simply is not there.
+
 Rows are grouped by tmux window, each group headed by the window number and
 name as the status bar shows them (`1 · torre`), so four agents split across
 one window read as one workspace. A window still named after its shell is
@@ -224,6 +232,7 @@ agentdeck list          # current state as JSON
 | `AGENTDECK_ZOOM` | `1` | set to `0` to stop the deck zooming to preview |
 | `AGENTDECK_POPUP` | — | `1` makes the deck exit after focusing |
 | `AGENTDECK_THEME` | `claude` | `claude`, `kanagawa`, `oxocarbon` |
+| `AGENTDECK_USAGE_FILE` | `~/.cache/torre/claude-usage.json` | quota snapshot shown at the bottom |
 | `AGENTDECK_TRUECOLOR` | auto | `1` forces 24-bit colour, `0` disables it |
 
 ## Themes
