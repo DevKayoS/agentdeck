@@ -39,7 +39,10 @@ At the bottom of the deck sits your Claude Code quota, the same reading as
 is where usage would be if the quota were spent evenly; a bar past it runs out
 early. The numbers come from the snapshot `torre statusline` writes on every
 message (`~/.cache/torre/claude-usage.json`), so the deck never calls the API;
-without that file the block simply is not there.
+without that file the block simply is not there. Below the quotas, `hoje` is
+what Claude Code spent today in tokens (cache reads included), with what the
+model wrote and the fresh input under it, read from the `tokens-hoje` Stop
+hook's `~/.cache/torre/tokens-hoje.json`.
 
 Rows are grouped by tmux window, each group headed by the window number and
 name as the status bar shows them (`1 · torre`), so four agents split across
@@ -233,6 +236,7 @@ agentdeck list          # current state as JSON
 | `AGENTDECK_POPUP` | — | `1` makes the deck exit after focusing |
 | `AGENTDECK_THEME` | `claude` | `claude`, `kanagawa`, `oxocarbon` |
 | `AGENTDECK_USAGE_FILE` | `~/.cache/torre/claude-usage.json` | quota snapshot shown at the bottom |
+| `AGENTDECK_TOKENS_FILE` | `~/.cache/torre/tokens-hoje.json` | today's token count shown under the quotas |
 | `AGENTDECK_TRUECOLOR` | auto | `1` forces 24-bit colour, `0` disables it |
 
 ## Themes
