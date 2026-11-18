@@ -14,8 +14,8 @@ import (
 // EnvTokensFile overrides where today's token count is read from.
 const EnvTokensFile = "AGENTDECK_TOKENS_FILE"
 
-// defaultTokensRelPath is where the tokens-hoje Stop hook keeps its count.
-const defaultTokensRelPath = ".cache/torre/tokens-hoje.json"
+// defaultTokensRelPath is where `agentdeck statusline` keeps the day count.
+const defaultTokensRelPath = ".cache/agentdeck/tokens-hoje.json"
 
 // Tokens is what Claude Code has spent today, summed over every session.
 type Tokens struct {
@@ -34,7 +34,7 @@ type fileTokens struct {
 	Total      *int64 `json:"total"`
 }
 
-// TokensPath is the count's location: the env override, else torre's cache.
+// TokensPath is the count location: the env override, else the deck cache.
 func TokensPath() string {
 	if p := strings.TrimSpace(os.Getenv(EnvTokensFile)); p != "" {
 		return p

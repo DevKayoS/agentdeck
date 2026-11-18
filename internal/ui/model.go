@@ -80,7 +80,7 @@ type Model struct {
 	spinning bool
 	styles   styles
 	palette  theme.Palette
-	// usage is torre's quota snapshot, shown pinned to the bottom of the deck.
+	// usage is the statusline's quota snapshot, shown pinned to the bottom of the deck.
 	usage usageState
 }
 

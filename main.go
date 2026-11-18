@@ -5,14 +5,17 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/DevKayoS/agentdeck/internal/state"
 	"github.com/DevKayoS/agentdeck/internal/theme"
 	"github.com/DevKayoS/agentdeck/internal/ui"
+	"github.com/DevKayoS/agentdeck/internal/usage"
 )
 
 const version = "0.1.0"
@@ -37,6 +40,8 @@ func dispatch(command string) error {
 		return runTmuxStatus()
 	case "list":
 		return runList()
+	case "statusline":
+		return runStatusline()
 	case "version", "--version", "-v":
 		fmt.Println("agentdeck", version)
 		return nil
@@ -56,6 +61,7 @@ uso:
   agentdeck                painel interativo (padrao)
   agentdeck tmux-status    linha unica para a status bar do tmux
   agentdeck list           estado atual em JSON
+  agentdeck statusline     statusLine do Claude Code: grava o usage pro deck
   agentdeck version
 
 ambiente:
@@ -115,4 +121,40 @@ func statusSegment(agent state.Agent, palette theme.Palette) string {
 		colour, marker = palette.Running, "◍"
 	}
 	return fmt.Sprintf("#[fg=%s]%s %s#[fg=default]", colour, marker, agent.Label)
+}
+
+// tokensRecount is how often the statusline re-reads today's transcripts:
+// it runs on every message, and the count does not need to be any fresher.
+const tokensRecount = 30 * time.Second
+
+// runStatusline is Claude Code's statusLine command. It records the quota
+// snapshot and today's token count where the deck reads them, then prints a
+// short line for Claude Code itself. Like tmux-status it never fails loudly.
+func runStatusline() error {
+	raw, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return nil
+	}
+	in, err := usage.ParseStatusInput(raw)
+	if err != nil {
+		return nil
+	}
+	now := time.Now()
+	if path := usage.Path(); path != "" {
+		if snap, ok, err := in.SnapshotJSON(now); ok && err == nil {
+			_ = usage.WriteAtomic(path, snap)
+		}
+	}
+	if path, dir := usage.TokensPath(), usage.ProjectsDir(); path != "" && dir != "" {
+		info, err := os.Stat(path)
+		stale := err != nil || now.Sub(info.ModTime()) >= tokensRecount ||
+			info.ModTime().Format(time.DateOnly) != now.Format(time.DateOnly)
+		if stale {
+			if counted, err := usage.CountTokensToday(dir, now); err == nil {
+				_ = usage.WriteAtomic(path, counted)
+			}
+		}
+	}
+	fmt.Print(in.Line())
+	return nil
 }

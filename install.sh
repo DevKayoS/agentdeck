@@ -43,7 +43,10 @@ cat <<TXT
    Copie hooks/settings-snippet.json deste repositorio e troque
    AGENTDECK_HOOK_PATH por $hook.
 
-3) ~/.codex/hooks.json (opcional, so se voce usa o Codex)
+3) ~/.claude/settings.json — usage no rodape do deck:
+   "statusLine": { "type": "command", "command": "agentdeck statusline" }
+
+4) ~/.codex/hooks.json (opcional, so se voce usa o Codex)
    Copie hooks/codex-hooks.json deste repositorio e troque
    AGENTDECK_HOOK_PATH por $hook.
 

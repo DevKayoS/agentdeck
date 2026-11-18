@@ -12,7 +12,7 @@ import (
 	"github.com/DevKayoS/agentdeck/internal/usage"
 )
 
-// The usage block is the same reading as torre's USAGE panel, laid out down
+// The usage block is what `agentdeck statusline` recorded, laid out down
 // the bottom of the deck: each quota gets its own line (label, share spent,
 // time to renew) with a full-width bar under it, and today's tokens close it.
 const (
@@ -25,7 +25,7 @@ const (
 
 var weekdays = [...]string{"dom", "seg", "ter", "qua", "qui", "sex", "sáb"}
 
-// usageState is what the last poll found in torre's files: the quota snapshot
+// usageState is what the last poll found in the statusline's files: the quota snapshot
 // and today's token count. Either can be missing on its own.
 type usageState struct {
 	snap     usage.Snapshot

@@ -1,4 +1,4 @@
-// Package usage reads the Claude Code quota snapshot that `torre statusline`
+// Package usage reads the Claude Code quota snapshot that `agentdeck statusline`
 // writes on every message, so the deck can show how much of each window is
 // spent without talking to any API itself.
 package usage
@@ -17,8 +17,8 @@ import (
 // EnvFile overrides where the snapshot is read from.
 const EnvFile = "AGENTDECK_USAGE_FILE"
 
-// defaultRelPath is where torre keeps the snapshot, under the home directory.
-const defaultRelPath = ".cache/torre/claude-usage.json"
+// defaultRelPath is where `agentdeck statusline` keeps the snapshot, under home.
+const defaultRelPath = ".cache/agentdeck/claude-usage.json"
 
 // Window is one quota: how much of it is used and when it renews.
 type Window struct {
@@ -46,7 +46,7 @@ type fileSnapshot struct {
 	Windows    []fileWindow `json:"janelas"`
 }
 
-// Path is the snapshot location: the env override, else torre's cache file.
+// Path is the snapshot location: the env override, else the deck cache file.
 // Empty when neither is available, which turns the block off.
 func Path() string {
 	if p := strings.TrimSpace(os.Getenv(EnvFile)); p != "" {
@@ -59,7 +59,7 @@ func Path() string {
 	return filepath.Join(home, defaultRelPath)
 }
 
-// Load reads the snapshot. A missing file is not an error: torre may simply
+// Load reads the snapshot. A missing file is not an error: the statusline may simply
 // not be installed, and the deck then shows no usage at all (ok is false).
 func Load(path string) (Snapshot, bool, error) {
 	if path == "" {
