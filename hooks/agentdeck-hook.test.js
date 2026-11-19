@@ -13,7 +13,7 @@ function runHook(event, payload, extraEnv = {}) {
   const dir = extraEnv.AGENTDECK_DIR;
   execFileSync('node', [HOOK, event], {
     input: JSON.stringify(payload),
-    env: { ...process.env, AGENTDECK_NOTIFY: '0', ...extraEnv },
+    env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_QUEUE: '0', ...extraEnv },
     encoding: 'utf8',
   });
   return dir;
@@ -86,7 +86,7 @@ test('malformed stdin exits cleanly', () => {
   const dir = freshDir();
   execFileSync('node', [HOOK, 'Stop'], {
     input: 'not json at all',
-    env: { ...process.env, AGENTDECK_DIR: dir, AGENTDECK_NOTIFY: '0' },
+    env: { ...process.env, AGENTDECK_DIR: dir, AGENTDECK_NOTIFY: '0', AGENTDECK_QUEUE: '0' },
     encoding: 'utf8',
   });
   assert.deepEqual(fs.readdirSync(dir), []);
@@ -152,7 +152,7 @@ test('codex kebab-case events drive the same statuses', () => {
   const run = (event, payload) =>
     execFileSync('node', [HOOK, event, 'codex'], {
       input: JSON.stringify(payload),
-      env: { ...process.env, AGENTDECK_NOTIFY: '0', ...env },
+      env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_QUEUE: '0', ...env },
       encoding: 'utf8',
     });
 
@@ -179,7 +179,7 @@ test('an unknown agent argument falls back to Claude Code', () => {
   const dir = freshDir();
   execFileSync('node', [HOOK, 'SessionStart', 'nonesuch'], {
     input: JSON.stringify({ session_id: 'u1', cwd: '/tmp' }),
-    env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_DIR: dir },
+    env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_QUEUE: '0', AGENTDECK_DIR: dir },
     encoding: 'utf8',
   });
   assert.equal(record(dir, 'u1').agent, 'claude');
@@ -197,7 +197,7 @@ test('an agent without titles is labelled by its first prompt', () => {
   const run = (event, payload) =>
     execFileSync('node', [HOOK, event, 'codex'], {
       input: JSON.stringify(payload),
-      env: { ...process.env, AGENTDECK_NOTIFY: '0', ...env },
+      env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_QUEUE: '0', ...env },
       encoding: 'utf8',
     });
 
@@ -220,7 +220,7 @@ test('a permission request shows the reason codex gave', () => {
       tool_name: 'Bash',
       tool_input: { command: 'touch /opt/x', description: 'Autoriza criar /opt/x?' },
     }),
-    env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_DIR: dir },
+    env: { ...process.env, AGENTDECK_NOTIFY: '0', AGENTDECK_QUEUE: '0', AGENTDECK_DIR: dir },
     encoding: 'utf8',
   });
   const saved = record(dir, 'r1');

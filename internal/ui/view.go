@@ -125,10 +125,19 @@ func (m Model) column(width int) string {
 // withUsage pins the usage block to the bottom of the column, padding the gap
 // between the footer and it so it stays put as the list grows and shrinks.
 func (m Model) withUsage(top string, width int) string {
-	if m.usageReserve() == 0 {
+	var block []string
+	if m.queueReserve() > 0 {
+		block = m.queueBlock(width)
+	}
+	if m.usageReserve() > 0 {
+		if len(block) > 0 {
+			block = append(block, "")
+		}
+		block = append(block, m.usageBlock(width, time.Now())...)
+	}
+	if len(block) == 0 {
 		return top
 	}
-	block := m.usageBlock(width, time.Now())
 	blank := m.height - (strings.Count(top, "\n") + 1) - len(block)
 	if blank < 1 {
 		blank = 1
@@ -315,7 +324,7 @@ func (m Model) linesFor(first, last int) int {
 
 // listBudget is how many lines the list can use between header and footer.
 func (m Model) listBudget() int {
-	return m.height - listChrome - m.usageReserve()
+	return m.height - listChrome - m.usageReserve() - m.queueReserve()
 }
 
 // row renders one agent as two lines: marker plus label, then its context. The
@@ -398,6 +407,13 @@ func (m Model) marker(status state.Status) string {
 // long, behind the name of the agent when it is not the Claude Code the deck
 // was built around. A single-agent deck therefore reads exactly as before.
 func (m Model) subtitle(agent state.Agent, now time.Time) string {
+	if n := m.queuedFor(agent.Tmux.Pane); n > 0 && agent.Status != state.StatusTerminal {
+		return fmt.Sprintf("+%d · ", n) + m.baseSubtitle(agent, now)
+	}
+	return m.baseSubtitle(agent, now)
+}
+
+func (m Model) baseSubtitle(agent state.Agent, now time.Time) string {
 	if agent.Status != state.StatusTerminal && agent.AgentKind() != state.KindClaude {
 		return agent.KindName() + " · " + m.agentContext(agent, now)
 	}
@@ -467,6 +483,9 @@ func (m Model) footer(width int) string {
 	rule := m.styles.rule.Render(strings.Repeat("─", width))
 	if m.confirmX {
 		return rule + "\n" + m.styles.flash.Render(truncate(m.confirmPrompt(), width))
+	}
+	if m.confirmC {
+		return rule + "\n" + m.styles.flash.Render(truncate("limpar a fila desse agente? y/n", width))
 	}
 	if m.flash != "" {
 		return rule + "\n" + m.styles.flash.Render(truncate(m.flash, width))

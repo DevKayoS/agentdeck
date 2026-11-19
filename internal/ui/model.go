@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/DevKayoS/agentdeck/internal/gitbranch"
+	"github.com/DevKayoS/agentdeck/internal/queue"
 	"github.com/DevKayoS/agentdeck/internal/sshhost"
 	"github.com/DevKayoS/agentdeck/internal/state"
 	"github.com/DevKayoS/agentdeck/internal/theme"
@@ -36,6 +38,7 @@ type pollMsg struct {
 	// titles names each window the rows are grouped under, by window id.
 	titles map[string]string
 	usage  usageState
+	queued []queue.Item
 }
 type spinMsg struct{}
 type previewMsg struct {
@@ -54,6 +57,8 @@ type Model struct {
 	height   int
 	flash    string
 	confirmX bool
+	// confirmC asks before emptying the selected agent's queue.
+	confirmC bool
 	hasTmux  bool
 	selfPane string
 	// current is the agent sharing a tmux window with the sidebar, or -1.
@@ -82,6 +87,8 @@ type Model struct {
 	palette  theme.Palette
 	// usage is the statusline's quota snapshot, shown pinned to the bottom of the deck.
 	usage usageState
+	// queued is every prompt waiting in the queue, oldest first.
+	queued []queue.Item
 }
 
 // New builds a sidebar model. It reads the environment once so the render loop
@@ -124,11 +131,14 @@ func poll(interval time.Duration, withTmux bool) tea.Cmd {
 			agents = append([]state.Agent(nil), agents...)
 			sortRows(agents, tmux.PaneWindows(panes), panes)
 		}
+		queued := queue.List()
+		kickQueue(queued)
 		return pollMsg{
 			agents:  agents,
 			windows: tmux.PaneWindows(panes),
 			titles:  windowTitles(panes),
 			usage:   loadUsage(),
+			queued:  queued,
 		}
 	})
 }
@@ -161,6 +171,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.agents = msg.agents
 		m.windows, m.titles = msg.windows, msg.titles
 		m.usage = msg.usage
+		m.queued = msg.queued
 		m.current = currentIndex(m.agents, msg.windows, m.selfPane)
 		if !m.cursorPinned && m.current >= 0 {
 			m.cursor = m.current
@@ -193,6 +204,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.confirmX {
 		return m.onConfirmKey(msg)
+	}
+	if m.confirmC {
+		return m.onConfirmClear(msg)
 	}
 	if m.showKeys {
 		switch msg.String() {
@@ -227,6 +241,10 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.selected() != nil {
 			m.confirmX = true
 		}
+	case "c":
+		if agent := m.selected(); agent != nil && m.queuedFor(agent.Tmux.Pane) > 0 {
+			m.confirmC = true
+		}
 	case "n":
 		return m.spawnNew()
 	case "r":
@@ -253,6 +271,24 @@ func (m Model) onConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, func() tea.Msg { return flashMsg{text: "nao deu pra matar: " + killErr.Error()} }
 	}
 	return m, func() tea.Msg { return flashMsg{text: "matei " + agent.Label} }
+}
+
+// onConfirmClear empties the selected agent's queue once the user says so.
+func (m Model) onConfirmClear(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	m.confirmC = false
+	agent := m.selected()
+	if agent == nil || (msg.String() != "y" && msg.String() != "Y") {
+		return m, nil
+	}
+	n := queue.Clear(agent.Tmux.Pane)
+	kept := m.queued[:0:0]
+	for _, item := range m.queued {
+		if item.Pane != agent.Tmux.Pane {
+			kept = append(kept, item)
+		}
+	}
+	m.queued = kept
+	return m, func() tea.Msg { return flashMsg{text: fmt.Sprintf("fila limpa (%d)", n)} }
 }
 
 // forget drops the on-disk record for an agent. Rows that only stand for a

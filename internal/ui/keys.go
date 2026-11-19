@@ -6,6 +6,7 @@ import "strings"
 // tmux, not in the deck, but the deck is where you look when you forget one.
 var shortcuts = [][2]string{
 	{"Alt+c", "claude flutuante"},
+	{"Alt+q", "enfileirar pro agente"},
 	{"Alt+e", "terminal flutuante"},
 	{"Alt+v", "split ao lado"},
 	{"Alt+g", "split embaixo"},

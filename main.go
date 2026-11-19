@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/DevKayoS/agentdeck/internal/queue"
 	"github.com/DevKayoS/agentdeck/internal/state"
 	"github.com/DevKayoS/agentdeck/internal/theme"
 	"github.com/DevKayoS/agentdeck/internal/ui"
@@ -42,6 +45,8 @@ func dispatch(command string) error {
 		return runList()
 	case "statusline":
 		return runStatusline()
+	case "queue", "fila":
+		return runQueue(os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println("agentdeck", version)
 		return nil
@@ -62,6 +67,11 @@ uso:
   agentdeck tmux-status    linha unica para a status bar do tmux
   agentdeck list           estado atual em JSON
   agentdeck statusline     statusLine do Claude Code: grava o usage pro deck
+  agentdeck queue new <pane>          popup pra enfileirar (Alt+q)
+  agentdeck queue add <pane> <texto>  enfileira sem popup
+  agentdeck queue list                fila atual em JSON
+  agentdeck queue kick [--wait] [pane]  manda o proximo item se o agente estiver livre
+  agentdeck queue clear <pane>        esvazia a fila do pane
   agentdeck version
 
 ambiente:
@@ -157,4 +167,108 @@ func runStatusline() error {
 	}
 	fmt.Print(in.Line())
 	return nil
+}
+
+// runQueue is everything around the per-agent queue of prompts.
+func runQueue(args []string) error {
+	action := "list"
+	if len(args) > 0 {
+		action, args = args[0], args[1:]
+	}
+	switch action {
+	case "new":
+		pane := tmuxPaneArg(args)
+		target, err := ui.ResolveTarget(pane)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			time.Sleep(1500 * time.Millisecond)
+			return nil
+		}
+		theme.EnableTrueColor()
+		final, err := tea.NewProgram(ui.NewCompose(target), tea.WithAltScreen()).Run()
+		if err != nil {
+			return err
+		}
+		text := final.(ui.Compose).Submitted
+		if text == "" {
+			return nil
+		}
+		if _, err := queue.Add(target.Tmux.Pane, target.Label, text); err != nil {
+			return err
+		}
+		spawnKick(target.Tmux.Pane)
+		return nil
+	case "add":
+		if len(args) < 2 {
+			return fmt.Errorf("uso: agentdeck queue add <pane> <texto>")
+		}
+		target, err := ui.ResolveTarget(args[0])
+		if err != nil {
+			return err
+		}
+		item, err := queue.Add(target.Tmux.Pane, target.Label, strings.Join(args[1:], " "))
+		if err != nil {
+			return err
+		}
+		fmt.Println(item.ID)
+		spawnKick(target.Tmux.Pane)
+		return nil
+	case "list":
+		encoder := json.NewEncoder(os.Stdout)
+		encoder.SetIndent("", "  ")
+		items := queue.List()
+		if items == nil {
+			items = []queue.Item{}
+		}
+		return encoder.Encode(items)
+	case "kick":
+		wait := false
+		var rest []string
+		for _, arg := range args {
+			if arg == "--wait" {
+				wait = true
+			} else {
+				rest = append(rest, arg)
+			}
+		}
+		if wait {
+			// Called from the Stop hook: the agent has to settle first.
+			time.Sleep(queue.Settle + 300*time.Millisecond)
+		}
+		if len(rest) == 0 {
+			queue.KickAll()
+			return nil
+		}
+		_, err := queue.Kick(rest[0])
+		return err
+	case "clear":
+		pane := tmuxPaneArg(args)
+		fmt.Println(queue.Clear(pane))
+		return nil
+	default:
+		return fmt.Errorf("acao de fila desconhecida: %s", action)
+	}
+}
+
+// tmuxPaneArg is the pane named on the command line, or the one we run in.
+func tmuxPaneArg(args []string) string {
+	// A format tmux left unexpanded is no pane at all.
+	if len(args) > 0 && strings.TrimSpace(args[0]) != "" && !strings.Contains(args[0], "#{") {
+		return strings.TrimSpace(args[0])
+	}
+	return strings.TrimSpace(os.Getenv("TMUX_PANE"))
+}
+
+// spawnKick tries to hand the new item over right away, in a process of its
+// own so the popup can close without waiting for the paste.
+func spawnKick(pane string) {
+	self, err := os.Executable()
+	if err != nil {
+		return
+	}
+	cmd := exec.Command(self, "queue", "kick", pane)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if cmd.Start() == nil {
+		_ = cmd.Process.Release()
+	}
 }

@@ -159,6 +159,7 @@ Inside the sidebar:
 | `?` | list the tmux shortcuts below, in place of the agents |
 | `Enter` | focus that agent's pane |
 | `x` | kill that pane, and its window when only the deck would be left |
+| `c` | empty the queue of the agent under the cursor (asks first) |
 | `n` | run `$AGENTDECK_NEW_CMD` |
 | `r` | refresh now |
 | `q` | quit |
@@ -176,6 +177,7 @@ In tmux, with no prefix:
 | `Alt+h` / `Alt+l` | sidebar / agent |
 | `Alt+o` | toggle back to the last pane |
 | `Alt+c` | Claude Code in a popup for this directory — again to close |
+| `Alt+q` | queue a prompt for the agent in this window |
 | `Alt+e` | scratch shell in a popup for this directory — again to close |
 | `Alt+v` / `Alt+g` | split side by side / stacked, in this directory |
 | `Alt+x` | close the current pane (asks first) |
@@ -185,6 +187,25 @@ The window manager sees `Alt` before the terminal does, so any of these it
 binds never reach tmux. Free them there first: in GlazeWM that means dropping
 `alt+j/k/l/o` and `alt+1..9` from `keybindings`, and on i3, sway or Hyprland
 moving their `$mod` off `Alt` (or unbinding the same keys).
+
+### Queue
+
+`Alt+q` opens a small popup to line a prompt up for the agent in the window
+you are in (from the sidebar, the agent beside it). `Enter` queues it,
+`Ctrl+j` breaks the line, `Esc` gives up. Nothing new is started: the same
+agent gets the prompts one at a time, each pasted into its input and sent as
+soon as it finishes the turn before — so ten things to do cost one agent, not
+ten. An agent already sitting idle gets it right away.
+
+The deck lists what is waiting under `fila`, above the usage block, with the
+agent each prompt is for, and the agent's own row counts its queue (`+2 ·`).
+`c` on that row empties it.
+
+The `Stop` hook is what hands out the next prompt (`agentdeck queue kick`),
+and every open deck checks too, in case a hook never ran; a lock per pane
+keeps any prompt from going out twice. Items live one file each in
+`~/.local/share/agentdeck/queue/` and follow the tmux pane, so they survive a
+`/clear`. `AGENTDECK_QUEUE=0` in the hook's environment turns the hand-out off.
 
 ### Popups
 
@@ -223,6 +244,9 @@ opened before the upgrade otherwise keep the old behaviour.
 agentdeck               # the sidebar
 agentdeck tmux-status   # one line for the tmux status bar
 agentdeck list          # current state as JSON
+agentdeck queue list    # queued prompts as JSON
+agentdeck queue add <pane> <text>   # queue without the popup
+agentdeck queue clear <pane>
 ```
 
 ## Configuration
@@ -243,6 +267,7 @@ agentdeck list          # current state as JSON
 | `AGENTDECK_THEME` | `claude` | `claude`, `kanagawa`, `oxocarbon` |
 | `AGENTDECK_USAGE_FILE` | `~/.cache/agentdeck/claude-usage.json` | quota snapshot shown at the bottom |
 | `AGENTDECK_TOKENS_FILE` | `~/.cache/agentdeck/tokens-hoje.json` | today's token count shown under the quotas |
+| `AGENTDECK_QUEUE_DIR` | next to the records | where queued prompts live |
 | `AGENTDECK_TRUECOLOR` | auto | `1` forces 24-bit colour, `0` disables it |
 
 ## Themes

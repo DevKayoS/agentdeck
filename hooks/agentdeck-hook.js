@@ -270,11 +270,23 @@ function main() {
 
   writeRecord(file, record);
 
+  // A finished (or fresh) agent may have work lined up: let the queue hand it
+  // the next prompt once its input box is back.
+  if ((event === 'stop' || event === 'sessionstart') && record.tmux.pane) {
+    kickQueue(record.tmux.pane);
+  }
+
   const name = AGENTS[agent];
   if (event === 'stop') notify(name, `${record.label} terminou`);
   if (event === 'notification' || event === 'permissionrequest') {
     notify(name, record.message || `${record.label} esta esperando voce`);
   }
+}
+
+/** Asks agentdeck to send the pane's next queued prompt, without waiting. */
+function kickQueue(pane) {
+  if (process.env.AGENTDECK_QUEUE === '0') return;
+  detach(process.env.AGENTDECK_BIN || 'agentdeck', ['queue', 'kick', '--wait', pane]);
 }
 
 /**
