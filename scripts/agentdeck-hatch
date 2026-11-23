@@ -5,9 +5,13 @@
 #
 # Usage: agentdeck-hatch claude [directory] [client] [current-session]
 #        agentdeck-hatch shell  [directory] [client] [current-session]
+#        agentdeck-hatch orq    [client] [current-session] [window]
 #        agentdeck-hatch attach <session> [client]
 #   claude   open (or reopen) the Claude Code popup for the directory
 #   shell    open (or reopen) the scratch shell popup for the directory
+#   orq      open (or reopen) the orchestrator: one Claude Code for the whole
+#            server, whatever directory you are in, that opens other agents
+#            in the window you called it from (see agentdeck-spawn)
 #   attach   reopen an existing popup session, e.g. from the deck
 #
 # Pressing the same key from inside a popup closes it: when the current session
@@ -24,6 +28,9 @@ width=${AGENTDECK_POPUP_WIDTH:-85%}
 height=${AGENTDECK_POPUP_HEIGHT:-85%}
 agent_cmd=${AGENTDECK_AGENT_CMD:-claude}
 border=${AGENTDECK_POPUP_BORDER:-#d97757}
+orq_session=hatch-orquestrador
+orq_dir=${AGENTDECK_ORQ_DIR:-$HOME}
+orq_prompt=${AGENTDECK_ORQ_PROMPT:-${AGENTDECK_CONF_DIR:-$HOME/.config/agentdeck}/orquestrador.md}
 
 is_popup_session() {
   case "$1" in hatch-* | scratch-*) return 0 ;; *) return 1 ;; esac
@@ -65,7 +72,11 @@ ensure_session() {
 # it as a format, so a '#' in the folder name has to be doubled.
 title_for() {
   local session=$1 dir=$2 kind folder
-  case "$session" in hatch-*) kind=Claude ;; *) kind=Shell ;; esac
+  case "$session" in
+    "$orq_session") echo "< Orquestrador >"; return 0 ;;
+    hatch-*) kind=Claude ;;
+    *) kind=Shell ;;
+  esac
   folder=$(basename "$dir")
   echo "< $kind · ${folder//#/##} >"
 }
@@ -96,7 +107,31 @@ toggle() {
   popup "$session" "$client"
 }
 
+# The orchestrator is a single session, so Alt+c brings back the same
+# conversation from any window. Where it was called from is remembered in a
+# server option: that is the window agentdeck-spawn opens new agents in.
+orchestrator() {
+  local client=${1:-} here=${2:-} window=${3:-}
+  [ -n "$client" ] || client=$(current_client)
+  [ -n "$here" ] || here=$(tmux display-message -p '#{session_name}')
+  if is_popup_session "$here"; then
+    tmux detach-client -t "$client"
+    return 0
+  fi
+  [ -n "$window" ] || window=$(tmux display-message -p -c "$client" '#{window_id}')
+  tmux set-option -g @agentdeck-orq-target "$window"
+  local cmd="$agent_cmd -n Orquestrador"
+  if [ -f "$orq_prompt" ]; then
+    cmd="$cmd --append-system-prompt-file '$orq_prompt'"
+  fi
+  ensure_session "$orq_session" "$orq_dir" "$cmd"
+  popup "$orq_session" "$client"
+}
+
 case "$action" in
+  orq)
+    orchestrator "${2:-}" "${3:-}" "${4:-}"
+    ;;
   claude)
     toggle hatch "$agent_cmd" "${2:-}" "${3:-}" "${4:-}"
     ;;

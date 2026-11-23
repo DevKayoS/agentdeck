@@ -176,7 +176,8 @@ In tmux, with no prefix:
 | `Alt+s` | hide or bring back the sidebar in every window at once |
 | `Alt+h` / `Alt+l` | sidebar / agent |
 | `Alt+o` | toggle back to the last pane |
-| `Alt+c` | Claude Code in a popup for this directory — again to close |
+| `Alt+c` | the orchestrator: one Claude Code for the whole server that opens agents for you — again to close |
+| `Alt+C` | Claude Code in a popup for this directory — again to close |
 | `Alt+q` | queue a prompt for the agent in this window |
 | `Alt+e` | scratch shell in a popup for this directory — again to close |
 | `Alt+v` / `Alt+g` | split side by side / stacked, in this directory |
@@ -207,9 +208,33 @@ keeps any prompt from going out twice. Items live one file each in
 `~/.local/share/agentdeck/queue/` and follow the tmux pane, so they survive a
 `/clear`. `AGENTDECK_QUEUE=0` in the hook's environment turns the hand-out off.
 
+### Orchestrator
+
+`Alt+c` opens the orchestrator: a single Claude Code in a popup, the same
+conversation from any window (session `hatch-orquestrador`, in
+`$AGENTDECK_ORQ_DIR`, default `$HOME`). Hand it a request the way it reached
+you; it reads `agentdeck list` to see what is already running, decides whether
+the work can start now, and opens an agent for it with `agentdeck-spawn`, in a
+split next to the agents of the window you called it from (a window of its own
+from the third agent on). When another agent is already writing to the same
+repository it either tells the new one to use a worktree or queues it with
+`agentdeck-spawn -a <pane>`, which waits in the tmux server until that agent
+ends its turn.
+
+Its instructions are `orq/orquestrador.md`, installed to
+`~/.config/agentdeck/orquestrador.md` and passed with
+`--append-system-prompt-file`; edit the installed copy to change its behaviour,
+then close it (`/exit`) and press `Alt+c` again. Every launch and queue is
+logged in `$AGENTDECK_DIR/orq/ledger.jsonl`, task text in `orq/tasks/`.
+
+```sh
+agentdeck-spawn -d ~/repo -n "IS-123 fix" -- "the task"   # prints the new pane
+agentdeck-spawn -d ~/repo -n "next" -a %3 -f brief.md      # starts after %3 finishes
+```
+
 ### Popups
 
-`Alt+c` floats a Claude Code over the window you are in, the way
+`Alt+Shift+c` floats a Claude Code over the window you are in, the way
 [tmux-claude-hatch](https://github.com/craftzdog/tmux-claude-hatch) does: open
 it, hand it the work, close it and go back to the code. There is one per
 directory, kept in a tmux session named `hatch-<folder>-<hash>`, so closing the
@@ -255,7 +280,10 @@ agentdeck queue clear <pane>
 | --- | --- | --- |
 | `AGENTDECK_DIR` | XDG data dir | where records live |
 | `AGENTDECK_NEW_CMD` | `tmux new-window -c "$PWD"` | command bound to `n`, set by the tmux config |
-| `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window` and `Alt+c` launch |
+| `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window`, `agentdeck-spawn` and the popups launch |
+| `AGENTDECK_ORQ_DIR` | `$HOME` | where the orchestrator runs |
+| `AGENTDECK_ORQ_PROMPT` | `~/.config/agentdeck/orquestrador.md` | orchestrator instructions |
+| `AGENTDECK_SPAWN_SPLITS` | `3` | agents per window before `agentdeck-spawn` opens a new window |
 | `AGENTDECK_POPUP_WIDTH` | `85%` | width of the `Alt+c` / `Alt+e` popups (`setenv -g` in tmux) |
 | `AGENTDECK_POPUP_BORDER` | `#d97757` | border colour of the popups (`setenv -g` in tmux) |
 | `AGENTDECK_POPUP_HEIGHT` | `85%` | height of the `Alt+c` / `Alt+e` popups (`setenv -g` in tmux) |

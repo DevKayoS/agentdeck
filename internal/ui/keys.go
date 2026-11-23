@@ -5,7 +5,8 @@ import "strings"
 // shortcuts are the tmux bindings the installed config sets up. They live in
 // tmux, not in the deck, but the deck is where you look when you forget one.
 var shortcuts = [][2]string{
-	{"Alt+c", "claude flutuante"},
+	{"Alt+c", "orquestrador"},
+	{"Alt+C", "claude flutuante (pasta)"},
 	{"Alt+q", "enfileirar pro agente"},
 	{"Alt+e", "terminal flutuante"},
 	{"Alt+v", "split ao lado"},
