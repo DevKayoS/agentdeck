@@ -179,7 +179,8 @@ In tmux, with no prefix:
 | `Alt+c` | the orchestrator: one Claude Code for the whole server that opens agents for you — again to close |
 | `Alt+C` | Claude Code in a popup for this directory — again to close |
 | `Alt+q` | queue a prompt for the agent in this window |
-| `Alt+e` | scratch shell in a popup for this directory — again to close |
+| `Alt+e` | one shell in a popup for the whole server, the same from any window — again to close |
+| `Alt+E` | scratch shell in a popup for this directory — again to close |
 | `Alt+v` / `Alt+g` | split side by side / stacked, in this directory |
 | `Alt+x` | close the current pane (asks first) |
 | drag + `Ctrl+c` | copy the mouse selection to the system clipboard (also inside the popups) |
@@ -243,7 +244,7 @@ the usual marker, and `Alt+c` from the same directory brings it back. `Enter`
 on that row, from the sidebar or the `Alt+a` picker, reopens the popup instead
 of switching to the session.
 
-`Alt+e` does the same with a plain shell (`scratch-<folder>-<hash>`), for the
+`Alt+Shift+e` does the same with a plain shell (`scratch-<folder>-<hash>`), for the
 build or test you want to watch while reading code. Popup sessions are never
 listed as terminals and never get a sidebar of their own.
 
@@ -282,6 +283,7 @@ agentdeck queue clear <pane>
 | `AGENTDECK_NEW_CMD` | `tmux new-window -c "$PWD"` | command bound to `n`, set by the tmux config |
 | `AGENTDECK_AGENT_CMD` | `claude` | what `agentdeck-window`, `agentdeck-spawn` and the popups launch |
 | `AGENTDECK_ORQ_DIR` | `$HOME` | where the orchestrator runs |
+| `AGENTDECK_TERM_DIR` | `$HOME` | where the global terminal (`Alt+e`) starts |
 | `AGENTDECK_ORQ_PROMPT` | `~/.config/agentdeck/orquestrador.md` | orchestrator instructions |
 | `AGENTDECK_SPAWN_SPLITS` | `3` | agents per window before `agentdeck-spawn` opens a new window |
 | `AGENTDECK_POPUP_WIDTH` | `85%` | width of the `Alt+c` / `Alt+e` popups (`setenv -g` in tmux) |

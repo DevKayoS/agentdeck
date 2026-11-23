@@ -6,12 +6,15 @@
 # Usage: agentdeck-hatch claude [directory] [client] [current-session]
 #        agentdeck-hatch shell  [directory] [client] [current-session]
 #        agentdeck-hatch orq    [client] [current-session] [window]
+#        agentdeck-hatch term   [client] [current-session]
 #        agentdeck-hatch attach <session> [client]
 #   claude   open (or reopen) the Claude Code popup for the directory
 #   shell    open (or reopen) the scratch shell popup for the directory
 #   orq      open (or reopen) the orchestrator: one Claude Code for the whole
 #            server, whatever directory you are in, that opens other agents
 #            in the window you called it from (see agentdeck-spawn)
+#   term     open (or reopen) the global terminal: one shell for the whole
+#            server, the same from any window
 #   attach   reopen an existing popup session, e.g. from the deck
 #
 # Pressing the same key from inside a popup closes it: when the current session
@@ -29,6 +32,8 @@ height=${AGENTDECK_POPUP_HEIGHT:-85%}
 agent_cmd=${AGENTDECK_AGENT_CMD:-claude}
 border=${AGENTDECK_POPUP_BORDER:-#d97757}
 orq_session=hatch-orquestrador
+term_session=scratch-terminal
+term_dir=${AGENTDECK_TERM_DIR:-$HOME}
 orq_dir=${AGENTDECK_ORQ_DIR:-$HOME}
 orq_prompt=${AGENTDECK_ORQ_PROMPT:-${AGENTDECK_CONF_DIR:-$HOME/.config/agentdeck}/orquestrador.md}
 
@@ -74,6 +79,7 @@ title_for() {
   local session=$1 dir=$2 kind folder
   case "$session" in
     "$orq_session") echo "< Orquestrador >"; return 0 ;;
+    "$term_session") echo "< Terminal >"; return 0 ;;
     hatch-*) kind=Claude ;;
     *) kind=Shell ;;
   esac
@@ -128,7 +134,24 @@ orchestrator() {
   popup "$orq_session" "$client"
 }
 
+# The global terminal: one shell session for the whole server, so Alt+e from
+# any window brings back the same one, with whatever it was running.
+global_terminal() {
+  local client=${1:-} here=${2:-}
+  [ -n "$client" ] || client=$(current_client)
+  [ -n "$here" ] || here=$(tmux display-message -p '#{session_name}')
+  if is_popup_session "$here"; then
+    tmux detach-client -t "$client"
+    return 0
+  fi
+  ensure_session "$term_session" "$term_dir" ""
+  popup "$term_session" "$client"
+}
+
 case "$action" in
+  term)
+    global_terminal "${2:-}" "${3:-}"
+    ;;
   orq)
     orchestrator "${2:-}" "${3:-}" "${4:-}"
     ;;

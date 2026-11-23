@@ -39,13 +39,13 @@ func loadUsage() usageState {
 	var u usageState
 	var errs []string
 
-	snap, ok, err := usage.Load(usage.Path())
+	snap, ok, err := usage.Load(usage.ReadPath())
 	if err != nil {
 		errs = append(errs, err.Error())
 	}
 	u.snap, u.ok = snap, ok && len(snap.Windows) > 0
 
-	tokens, ok, err := usage.LoadTokens(usage.TokensPath(), time.Now())
+	tokens, ok, err := usage.LoadTokens(usage.ReadTokensPath(), time.Now())
 	if err != nil {
 		errs = append(errs, err.Error())
 	}
