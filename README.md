@@ -11,7 +11,7 @@ working.
 │   terminou   │                                  │
 │ ⠹ IS-2944    │ > analisando o handler...        │
 │   Bash · 4s  │                                  │
-│ ● lampzap    │                                  │
+│ ● api        │                                  │
 │   esperando  │                                  │
 │ ○ torre      │                                  │
 │              │                                  │
